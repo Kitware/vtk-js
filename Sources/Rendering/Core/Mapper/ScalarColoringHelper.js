@@ -399,8 +399,6 @@ function scalarColoring(publicAPI, model) {
     }
 
     // Decide between texture color or vertex color.
-    // Cell data always uses vertex color.
-    // Only point data can use both texture and vertex coloring.
     if (publicAPI.canUseTextureMapForColoring(scalars, cellFlag)) {
       model.mapScalarsToTexture(scalars, cellFlag, alpha);
     } else {
@@ -565,13 +563,14 @@ function scalarColoring(publicAPI, model) {
   };
 
   publicAPI.canUseTextureMapForColoring = (scalars, cellFlag) => {
-    if (cellFlag && !(model.colorMode === ColorMode.DIRECT_SCALARS)) {
-      return true; // cell data always use textures.
+    // An indexed lookup maps each value to its annotation color, which a
+    // texture cannot do, for point and cell data alike.
+    if (model.lookupTable?.getIndexedLookup()) {
+      return false;
     }
 
-    // index color does not use textures
-    if (model.lookupTable && model.lookupTable.getIndexedLookup()) {
-      return false;
+    if (cellFlag && model.colorMode !== ColorMode.DIRECT_SCALARS) {
+      return true; // mapped cell data always uses a texture.
     }
 
     if (!model.interpolateScalarsBeforeMapping) {
