@@ -36,6 +36,37 @@ it('cell data with a continuous LUT still uses the texture path', () => {
   expect(mapper.getColorMapColors()).toBeNull();
 });
 
+it('cell data with an indexed LUT maps colors per cell', () => {
+  const polydata = vtkPolyData.newInstance();
+  polydata.getCellData().setScalars(
+    vtkDataArray.newInstance({
+      name: 'data',
+      values: new Uint8Array([0, 1, 2, 3]),
+    })
+  );
+
+  const lut = vtkLookupTable.newInstance({ indexedLookup: true });
+  lut.setAnnotations([0, 1, 2, 3], ['a', 'b', 'c', 'd']);
+  lut.build();
+
+  const mapper = vtkMapper.newInstance({
+    scalarMode: ScalarMode.USE_CELL_DATA,
+    colorMode: ColorMode.MAP_SCALARS,
+  });
+  mapper.setInputData(polydata);
+  mapper.setLookupTable(lut);
+
+  mapper.mapScalars(polydata, 1.0);
+  expect(mapper.getColorTextureMap()).toBeNull();
+  const colors = mapper.getColorMapColors();
+  expect(colors.getNumberOfTuples()).toBe(4);
+  // Each annotated value has a color, so no cell gets the NaN color.
+  const nanColor = lut.getNanColor().map((c) => Math.round(c * 255));
+  for (let i = 0; i < 4; i++) {
+    expect(Array.from(colors.getTuple(i))).not.toEqual(nanColor);
+  }
+});
+
 it('honors colorByArrayName for USE_CELL_DATA', () => {
   const polydata = vtkPolyData.newInstance();
   polydata.getCellData().setScalars(
