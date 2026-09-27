@@ -1,6 +1,10 @@
 import vtkImageData from '../../../Common/DataModel/ImageData';
 import vtkDataArray from '../../../Common/Core/DataArray';
 import { vtkObject } from '../../../interfaces';
+import { vtkImageProperty } from '../../Core/ImageProperty';
+import { vtkVolumeProperty } from '../../Core/VolumeProperty';
+import { vtkOpenGLTexture } from '../Texture';
+import { vtkOpenGLRenderWindow } from '../RenderWindow';
 
 /**
  * Compute and return a hash than can be used for caching resources
@@ -26,9 +30,29 @@ export function getImageDataHash(
   scalars: vtkDataArray
 ): string;
 
+/**
+ * Return the shared scalar texture of an image, uploading it if needed, and
+ * register it in the render window with the current hash.
+ *
+ * Pending updated extents of the property are consumed: they patch the shared
+ * texture when one exists, otherwise the whole image is uploaded.
+ *
+ * @param options.openGLRenderWindow The render window that owns the shared texture
+ * @param options.imageData The image data that contains the scalars
+ * @param options.property The property holding pending updated extents
+ * @param options.preferSizeOverAccuracy Passed to a full texture upload
+ */
+export function updateScalarTexture(options: {
+  openGLRenderWindow: vtkOpenGLRenderWindow;
+  imageData: vtkImageData;
+  property?: vtkImageProperty | vtkVolumeProperty;
+  preferSizeOverAccuracy?: boolean;
+}): vtkOpenGLTexture;
+
 declare const defaultExport: {
   getTransferFunctionsHash: typeof getTransferFunctionsHash;
   getImageDataHash: typeof getImageDataHash;
+  updateScalarTexture: typeof updateScalarTexture;
 };
 
 export default defaultExport;

@@ -8,7 +8,6 @@ import { VtkDataTypes } from 'vtk.js/Sources/Common/Core/DataArray/Constants';
 import vtkHelper from 'vtk.js/Sources/Rendering/OpenGL/Helper';
 import vtkOpenGLFramebuffer from 'vtk.js/Sources/Rendering/OpenGL/Framebuffer';
 import vtkOpenGLTexture from 'vtk.js/Sources/Rendering/OpenGL/Texture';
-import supportsNorm16Linear from 'vtk.js/Sources/Rendering/OpenGL/Texture/supportsNorm16Linear';
 import vtkReplacementShaderMapper from 'vtk.js/Sources/Rendering/OpenGL/ReplacementShaderMapper';
 import vtkShaderProgram from 'vtk.js/Sources/Rendering/OpenGL/ShaderProgram';
 import vtkVertexArrayObject from 'vtk.js/Sources/Rendering/OpenGL/VertexArrayObject';
@@ -27,7 +26,7 @@ import { BlendMode } from 'vtk.js/Sources/Rendering/Core/VolumeMapper/Constants'
 
 import {
   getTransferFunctionsHash,
-  getImageDataHash,
+  updateScalarTexture,
 } from 'vtk.js/Sources/Rendering/OpenGL/RenderWindow/resourceSharingHelper';
 
 import vtkVolumeVS from 'vtk.js/Sources/Rendering/OpenGL/glsl/vtkVolumeVS.glsl';
@@ -1755,65 +1754,15 @@ function vtkOpenGLVolumeMapper(publicAPI, model) {
     );
     model._colorTextureCore = firstColorTransferFunc;
 
-    // rebuild scalarTextures?
     model.currentValidInputs.forEach(({ imageData, inputIndex }, component) => {
-      // rebuild the scalarTexture if the data has changed
       const volumeProperty = volumeProperties[inputIndex];
       const scalars = imageData.getPointData().getScalars();
-      const tex =
-        model._openGLRenderWindow.getGraphicsResourceForObject(scalars);
-      const scalarsHash = getImageDataHash(imageData, scalars);
-      const reBuildTex =
-        !tex?.oglObject?.getHandle() || tex?.hash !== scalarsHash;
-
-      const updatedExtents = volumeProperty.getUpdatedExtents();
-      if (updatedExtents.length) {
-        volumeProperty.setUpdatedExtents([]);
-      }
-      const hasUpdatedExtents =
-        !!updatedExtents.length && !!tex?.oglObject?.getHandle();
-
-      if (reBuildTex && !hasUpdatedExtents) {
-        const newScalarTexture = vtkOpenGLTexture.newInstance();
-        newScalarTexture.setOpenGLRenderWindow(model._openGLRenderWindow);
-        // Build the textures
-        const dims = imageData.getDimensions();
-        // Use norm16 for scalar texture if the extension is available
-        // and linear filtering works (filter is set at render time)
-        newScalarTexture.setOglNorm16Ext(
-          supportsNorm16Linear()
-            ? model.context.getExtension('EXT_texture_norm16')
-            : null
-        );
-        newScalarTexture.resetFormatAndType();
-        newScalarTexture.create3DFilterableFromDataArray({
-          width: dims[0],
-          height: dims[1],
-          depth: dims[2],
-          dataArray: scalars,
-          preferSizeOverAccuracy: volumeProperty.getPreferSizeOverAccuracy(),
-        });
-        model._openGLRenderWindow.setGraphicsResourceForObject(
-          scalars,
-          newScalarTexture,
-          scalarsHash
-        );
-        model.scalarTextures[component] = newScalarTexture;
-      } else {
-        model.scalarTextures[component] = tex.oglObject;
-      }
-
-      if (hasUpdatedExtents) {
-        const dims = imageData.getDimensions();
-        model.scalarTextures[component].create3DFilterableFromDataArray({
-          width: dims[0],
-          height: dims[1],
-          depth: dims[2],
-          dataArray: scalars,
-          preferSizeOverAccuracy: volumeProperty.getPreferSizeOverAccuracy(),
-          updatedExtents,
-        });
-      }
+      model.scalarTextures[component] = updateScalarTexture({
+        openGLRenderWindow: model._openGLRenderWindow,
+        imageData,
+        property: volumeProperty,
+        preferSizeOverAccuracy: volumeProperty.getPreferSizeOverAccuracy(),
+      });
 
       replaceGraphicsResource(
         model._openGLRenderWindow,
