@@ -1,3 +1,6 @@
+import vtkOpenGLTexture from 'vtk.js/Sources/Rendering/OpenGL/Texture';
+import supportsNorm16Linear from 'vtk.js/Sources/Rendering/OpenGL/Texture/supportsNorm16Linear';
+
 // See typescript header for documentation
 
 export function getTransferFunctionsHash(
@@ -19,4 +22,60 @@ export function getImageDataHash(image, scalars) {
   return `${scalars.getMTime()}`;
 }
 
-export default { getTransferFunctionsHash, getImageDataHash };
+function createScalarTexture(openGLRenderWindow, uploadOptions) {
+  const texture = vtkOpenGLTexture.newInstance();
+  texture.setOpenGLRenderWindow(openGLRenderWindow);
+  // Use norm16 for scalar texture if the extension is available
+  // and linear filtering works (filter is set at render time)
+  texture.setOglNorm16Ext(
+    supportsNorm16Linear()
+      ? openGLRenderWindow.getContext().getExtension('EXT_texture_norm16')
+      : null
+  );
+  texture.resetFormatAndType();
+  texture.create3DFilterableFromDataArray(uploadOptions);
+  return texture;
+}
+
+export function updateScalarTexture({
+  openGLRenderWindow,
+  imageData,
+  property,
+  preferSizeOverAccuracy,
+}) {
+  const scalars = imageData.getPointData().getScalars();
+  const cached = openGLRenderWindow.getGraphicsResourceForObject(scalars);
+  const hash = getImageDataHash(imageData, scalars);
+  const updatedExtents = property?.getUpdatedExtents() ?? [];
+  if (updatedExtents.length) {
+    property.setUpdatedExtents([]);
+  }
+  const [width, height, depth] = imageData.getDimensions();
+  const upload = { width, height, depth, dataArray: scalars };
+
+  const hasTexture = !!cached?.oglObject?.getHandle();
+  const patch = hasTexture && updatedExtents.length > 0;
+  const texture =
+    patch || (hasTexture && cached.hash === hash)
+      ? cached.oglObject
+      : createScalarTexture(openGLRenderWindow, {
+          ...upload,
+          preferSizeOverAccuracy,
+        });
+  if (patch) {
+    texture.create3DFilterableFromDataArray({
+      ...upload,
+      preferSizeOverAccuracy,
+      updatedExtents,
+    });
+  }
+  // A patched texture also matches the current scalars for every user.
+  openGLRenderWindow.setGraphicsResourceForObject(scalars, texture, hash);
+  return texture;
+}
+
+export default {
+  getTransferFunctionsHash,
+  getImageDataHash,
+  updateScalarTexture,
+};
