@@ -617,12 +617,12 @@ function vtkOpenGLTexture(publicAPI, model) {
   //----------------------------------------------------------------------------
 
   /**
-   * Gets the number of pixels in the extent.
+   * Gets the number of scalar values, all components included, in the extent.
    * @param {Extent} extent
    */
-  function getExtentPixelCount(extent) {
+  function getExtentValueCount(extent) {
     const [sx, sy, sz] = getExtentSize(extent);
-    return sx * sy * sz;
+    return sx * sy * sz * model.components;
   }
 
   //----------------------------------------------------------------------------
@@ -630,7 +630,8 @@ function vtkOpenGLTexture(publicAPI, model) {
   /**
    * Reads a flattened extent from the image data and writes to the given output array.
    *
-   * Assumes X varies the fastest and Z varies the slowest.
+   * Assumes components are interleaved, X varies the fastest and Z varies the
+   * slowest.
    *
    * @param {*} data
    * @param {*} dataDims
@@ -640,6 +641,7 @@ function vtkOpenGLTexture(publicAPI, model) {
    * @returns
    */
   function readExtentIntoArray(data, dataDims, extent, outArray, outOffset) {
+    const numComps = model.components;
     const [xmin, xmax, ymin, ymax, zmin, zmax] = extent;
     const [dx, dy] = dataDims;
     const sxy = dx * dy;
@@ -652,8 +654,9 @@ function vtkOpenGLTexture(publicAPI, model) {
         // explicit alternative to data.subarray,
         // due to potential perf issues on v8
         for (
-          let readOffset = zyOffset + xmin, end = zyOffset + xmax;
-          readOffset <= end;
+          let readOffset = (zyOffset + xmin) * numComps,
+            end = (zyOffset + xmax + 1) * numComps;
+          readOffset < end;
           readOffset++, writeOffset++
         ) {
           outArray[writeOffset] = data[readOffset];
@@ -674,17 +677,17 @@ function vtkOpenGLTexture(publicAPI, model) {
    */
   function readExtents(data, extents, typedArrayConstructor = null) {
     const constructor = typedArrayConstructor || data.constructor;
-    const numPixels = extents.reduce(
-      (count, extent) => count + getExtentPixelCount(extent),
+    const numValues = extents.reduce(
+      (count, extent) => count + getExtentValueCount(extent),
       0
     );
-    const extentPixels = new constructor(numPixels);
+    const extentPixels = new constructor(numValues);
     const dataDims = [model.width, model.height, model.depth];
 
     let writeOffset = 0;
     extents.forEach((extent) => {
       readExtentIntoArray(data, dataDims, extent, extentPixels, writeOffset);
-      writeOffset += getExtentPixelCount(extent);
+      writeOffset += getExtentValueCount(extent);
     });
 
     return extentPixels;
@@ -1646,11 +1649,10 @@ function vtkOpenGLTexture(publicAPI, model) {
       for (let i = 0; i < updatedExtents.length; i++) {
         const extent = updatedExtents[i];
         const extentSize = getExtentSize(extent);
-        const extentPixelCount = getExtentPixelCount(extent);
         const textureData = new extentPixels.constructor(
           extentPixels.buffer,
           readOffset,
-          extentPixelCount
+          getExtentValueCount(extent)
         );
         readOffset += textureData.byteLength;
 
