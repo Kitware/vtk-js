@@ -207,6 +207,11 @@ function vtkOpenGLImageMapper(publicAPI, model) {
         'uniform sampler2D labelOutlineTexture1;',
         // outline opacity
         'uniform sampler2D labelOutlineOpacityTexture1;',
+        // width of the outline thickness and opacity textures
+        'uniform float labelOutlineTextureWidth;',
+        // scale and shift from a texture sample back to the label it stores
+        'uniform float labelScale;',
+        'uniform float labelShift;',
       ]);
     }
     if (iComps) {
@@ -384,8 +389,8 @@ function vtkOpenGLImageMapper(publicAPI, model) {
                   vec3 tColor = texture2D(colorTexture1, vec2(centerValue * cscale0 + cshift0, 0.5)).rgb;
                   float scalarOpacity = texture2D(pwfTexture1, vec2(centerValue * pwfscale0 + pwfshift0, 0.5)).r;
                   float opacityToUse = scalarOpacity * opacity;
-                  int segmentIndex = int(centerValue * 255.0);
-                  float textureCoordinate = float(segmentIndex - 1) / 1024.0;
+                  int segmentIndex = int(round(centerValue * labelScale + labelShift));
+                  float textureCoordinate = float(segmentIndex - 1) / labelOutlineTextureWidth;
                   float textureValue = texture2D(labelOutlineTexture1, vec2(textureCoordinate, 0.5)).r;
                   float outlineOpacity = texture2D(labelOutlineOpacityTexture1, vec2(textureCoordinate, 0.5)).r;
                   int actualThickness = int(textureValue * 255.0);
@@ -753,6 +758,16 @@ function vtkOpenGLImageMapper(publicAPI, model) {
       cellBO
         .getProgram()
         .setUniformi('labelOutlineOpacityTexture1', texOutlineOpacityUnit);
+
+      cellBO
+        .getProgram()
+        .setUniformf(
+          'labelOutlineTextureWidth',
+          model.labelOutlineThicknessTexture.getWidth()
+        );
+      // Labels are read back at their value, whatever the texture's storage
+      cellBO.getProgram().setUniformf('labelScale', oglShiftScale.scale);
+      cellBO.getProgram().setUniformf('labelShift', oglShiftScale.shift);
     }
 
     if (model.renderable.getNumberOfClippingPlanes()) {
@@ -1457,6 +1472,14 @@ function vtkOpenGLImageMapper(publicAPI, model) {
     model.VBOBuildTime.modified();
   };
 
+  // The width of the label outline thickness and opacity textures
+  function getLabelOutlineTextureWidth() {
+    const width = model.renderable.getLabelOutlineTextureWidth();
+    return width > 0
+      ? width
+      : model.context.getParameter(model.context.MAX_TEXTURE_SIZE);
+  }
+
   publicAPI.updateLabelOutlineOpacityTexture = (image) => {
     let labelOutlineOpacity = image.getProperty().getLabelOutlineOpacity();
 
@@ -1476,14 +1499,12 @@ function vtkOpenGLImageMapper(publicAPI, model) {
         labelOutlineOpacity
       );
 
-    const toString = `${labelOutlineOpacity.join('-')}`;
+    // the width too, so that a new width rebuilds the texture
+    const toString = `${labelOutlineOpacity.join('-')}:${model.renderable.getLabelOutlineTextureWidth()}`;
     const reBuildL = !lTex?.oglObject?.getHandle() || lTex?.hash !== toString;
 
     if (reBuildL) {
-      let lWidth = model.renderable.getLabelOutlineTextureWidth();
-      if (lWidth <= 0) {
-        lWidth = model.context.getParameter(model.context.MAX_TEXTURE_SIZE);
-      }
+      const lWidth = getLabelOutlineTextureWidth();
       const lHeight = 1;
       const lSize = lWidth * lHeight;
       const lTable = new Float32Array(lSize);
@@ -1545,18 +1566,15 @@ function vtkOpenGLImageMapper(publicAPI, model) {
       labelOutlineThicknessArray
     );
 
-    // compute the join of the labelOutlineThicknessArray so that
-    // we can use it to decide whether to rebuild the labelOutlineThicknessTexture
-    // or not
-    const toString = `${labelOutlineThicknessArray.join('-')}`;
+    // compute the join of the labelOutlineThicknessArray, and the width, so
+    // that we can use it to decide whether to rebuild the
+    // labelOutlineThicknessTexture or not
+    const toString = `${labelOutlineThicknessArray.join('-')}:${model.renderable.getLabelOutlineTextureWidth()}`;
 
     const reBuildL = !lTex?.oglObject?.getHandle() || lTex?.hash !== toString;
 
     if (reBuildL) {
-      let lWidth = model.renderable.getLabelOutlineTextureWidth();
-      if (lWidth <= 0) {
-        lWidth = model.context.getParameter(model.context.MAX_TEXTURE_SIZE);
-      }
+      const lWidth = getLabelOutlineTextureWidth();
       const lHeight = 1;
       const lSize = lWidth * lHeight;
       const lTable = new Uint8Array(lSize);
