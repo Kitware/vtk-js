@@ -536,27 +536,29 @@ function vtkOpenGLTexture(publicAPI, model) {
     let shift = 0.0;
     let scale = 1.0;
 
-    // for all float type internal formats
+    // A normalized integer c of b bits is sampled as c / (2^b - 1) when
+    // unsigned, and as max(c / (2^(b-1) - 1), -1.0) when signed (OpenGL ES
+    // 3.0): the scale back is that divisor, with no shift
     switch (model.openGLDataType) {
       case model.context.BYTE:
-        scale = 127.5;
-        shift = scale - 128.0;
+        scale = 127.0;
+        shift = 0.0;
         break;
       case model.context.UNSIGNED_BYTE:
         scale = 255.0;
         shift = 0.0;
         break;
       case model.context.SHORT:
-        scale = 32767.5;
-        shift = scale - 32768.0;
+        scale = 32767.0;
+        shift = 0.0;
         break;
       case model.context.UNSIGNED_SHORT:
-        scale = 65536.0;
+        scale = 65535.0;
         shift = 0.0;
         break;
       case model.context.INT:
-        scale = 2147483647.5;
-        shift = scale - 2147483648.0;
+        scale = 2147483647.0;
+        shift = 0.0;
         break;
       case model.context.UNSIGNED_INT:
         scale = 4294967295.0;
