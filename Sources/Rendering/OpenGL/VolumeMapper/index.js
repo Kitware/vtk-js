@@ -1245,6 +1245,12 @@ function vtkOpenGLVolumeMapper(publicAPI, model) {
   };
 
   publicAPI.getRenderTargetOffset = () => {
+    // The reduced render targets its own framebuffer, so there is no offset
+    // within the canvas to account for.
+    if (model._useSmallViewport) {
+      return [0, 0];
+    }
+
     const { lowerLeftU, lowerLeftV } =
       model._openGLRenderer.getTiledSizeAndOrigin();
 
@@ -1303,16 +1309,19 @@ function vtkOpenGLVolumeMapper(publicAPI, model) {
     // use/create/resize framebuffer if needed
     if (model._useSmallViewport) {
       const size = model._openGLRenderWindow.getFramebufferSize();
+      // size the reduced render from the renderer's own rectangle, since the
+      // renderer may share the canvas with others
+      const { usize, vsize } = model._openGLRenderer.getTiledSizeAndOrigin();
       const scaleFactor = 1 / Math.sqrt(model._lastScale);
-      model._smallViewportWidth = Math.ceil(scaleFactor * size[0]);
-      model._smallViewportHeight = Math.ceil(scaleFactor * size[1]);
+      model._smallViewportWidth = Math.ceil(scaleFactor * usize);
+      model._smallViewportHeight = Math.ceil(scaleFactor * vsize);
 
-      // adjust viewportSize to always be at most the dest fo size
-      if (model._smallViewportHeight > size[1]) {
-        model._smallViewportHeight = size[1];
+      // adjust viewportSize to always be at most the renderer size
+      if (model._smallViewportHeight > vsize) {
+        model._smallViewportHeight = vsize;
       }
-      if (model._smallViewportWidth > size[0]) {
-        model._smallViewportWidth = size[0];
+      if (model._smallViewportWidth > usize) {
+        model._smallViewportWidth = usize;
       }
       model.framebuffer.saveCurrentBindingsAndBuffers();
 
@@ -1328,10 +1337,14 @@ function vtkOpenGLVolumeMapper(publicAPI, model) {
       }
       model.framebuffer.bind();
       const gl = model.context;
+      // The renderer leaves SCISSOR_TEST enabled with its own rectangle in
+      // canvas coordinates. Move it to the region about to be drawn, before
+      // the clear, so the clear and the draw agree.
+      gl.viewport(0, 0, model._smallViewportWidth, model._smallViewportHeight);
+      gl.scissor(0, 0, model._smallViewportWidth, model._smallViewportHeight);
       gl.clearColor(0.0, 0.0, 0.0, 0.0);
       gl.colorMask(true, true, true, true);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.viewport(0, 0, model._smallViewportWidth, model._smallViewportHeight);
       model.fvp = [
         model._smallViewportWidth / size[0],
         model._smallViewportHeight / size[1],
@@ -1445,8 +1458,11 @@ function vtkOpenGLVolumeMapper(publicAPI, model) {
           .readyShaderProgram(model.copyShader);
       }
 
-      const size = model._openGLRenderWindow.getFramebufferSize();
-      model.context.viewport(0, 0, size[0], size[1]);
+      // blit back over the renderer's own rectangle, not the whole canvas
+      const { usize, vsize, lowerLeftU, lowerLeftV } =
+        model._openGLRenderer.getTiledSizeAndOrigin();
+      model.context.viewport(lowerLeftU, lowerLeftV, usize, vsize);
+      model.context.scissor(lowerLeftU, lowerLeftV, usize, vsize);
 
       // activate texture
       const tex = model.framebuffer.getColorBuffersByReference()[0];
