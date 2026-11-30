@@ -85,6 +85,10 @@ it('OBJWriter: Check conversion from PLY to OBJ', () => {
   expect(objContent, 'OBJ content should match expected output').toBe(
     expectedObjContent
   );
+  expect(
+    writer.getOutputData(),
+    'A second getOutputData should return the same OBJ content'
+  ).toBe(objContent);
 
   expect(
     writer.getMtl(),

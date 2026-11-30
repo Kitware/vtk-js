@@ -105,3 +105,29 @@ it('Macro shouldUpdate returns true if output is deleted', () => {
     algo.publicAPI.getOutputData()
   );
 });
+
+it('Macro shouldUpdate handles an output that is not a vtk object', () => {
+  const algo = { publicAPI: {}, model: {} };
+  const input = { publicAPI: {}, model: {} };
+  macro.obj(algo.publicAPI, algo.model);
+  macro.algo(algo.publicAPI, algo.model, 1, 1);
+  macro.obj(input.publicAPI, input.model);
+
+  // Like a writer, the output is the file content.
+  let writes = 0;
+  algo.publicAPI.requestData = (inData, outData) => {
+    writes++;
+    outData[0] = `file ${writes}`;
+  };
+  algo.publicAPI.setInputData(input.publicAPI);
+
+  expect(algo.publicAPI.getOutputData()).toBe('file 1');
+  expect(algo.publicAPI.getOutputData()).toBe('file 1');
+
+  algo.publicAPI.modified();
+  expect(algo.publicAPI.getOutputData()).toBe('file 2');
+
+  input.publicAPI.modified();
+  expect(algo.publicAPI.getOutputData()).toBe('file 3');
+  expect(writes).toBe(3);
+});
