@@ -848,16 +848,23 @@ export function algo(publicAPI, model, numberOfInputs, numberOfOutputs) {
     return model.output[port];
   }
 
+  let dataComputeTime = 0;
+
   publicAPI.shouldUpdate = () => {
     const localMTime = publicAPI.getMTime();
     let minOutputMTime = Infinity;
 
     let count = numberOfOutputs;
     while (count--) {
-      if (!model.output[count] || model.output[count].isDeleted()) {
+      const output = model.output[count];
+      // Outputs that are not vtk objects (a writer's file content, a reader's
+      // plain object) have no mtime: use the time requestData produced them.
+      // isA() cannot be used here: delete() clears the class hierarchy.
+      const isTracked = typeof output?.isDeleted === 'function';
+      if (!output || (isTracked && output.isDeleted())) {
         return true;
       }
-      const mt = model.output[count].getMTime();
+      const mt = isTracked ? output.getMTime() : dataComputeTime;
       if (mt < localMTime) {
         return true;
       }
@@ -924,6 +931,7 @@ export function algo(publicAPI, model, numberOfInputs, numberOfOutputs) {
       publicAPI.shouldUpdate()
     ) {
       publicAPI.requestData(ins, model.output);
+      dataComputeTime = getCurrentGlobalMTime();
     }
   };
 
