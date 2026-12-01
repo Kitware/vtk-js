@@ -952,49 +952,48 @@ function vtkOpenGLImageCPRMapper(publicAPI, model) {
 
     if (useProjection) {
       const projectionMode = model.renderable.getProjectionMode();
+      let combineSample;
       switch (projectionMode) {
-        case ProjectionMode.MIN:
-          tcoordFSImpl.push(
-            'const vec4 initialProjectionTextureValue = vec4(1.0);'
-          );
-          break;
         case ProjectionMode.MAX:
+          combineSample = 'max(tvalue, sampledTextureValue)';
+          break;
+        case ProjectionMode.MIN:
+          combineSample = 'min(tvalue, sampledTextureValue)';
+          break;
         case ProjectionMode.AVERAGE:
         default:
-          tcoordFSImpl.push(
-            'const vec4 initialProjectionTextureValue = vec4(0.0);'
-          );
+          combineSample = 'tvalue + sampledTextureValue';
           break;
       }
 
-      // Loop on all the samples of the projection
+      // Combine the samples that are inside the image, starting from the
+      // first one: a constant start value would clip raw (float) values,
+      // and samples outside the image would repeat the edge texel. With no
+      // sample inside, use the value at the center of the slab.
       tcoordFSImpl.push(
         'vec3 projectionScaledDirection = (MCTCMatrix * vec4(projectionDirection, 0.0)).xyz;',
         'vec3 projectionStep = projectionStepLength * projectionScaledDirection;',
         'vec3 projectionStartPosition = volumePosTC + projectionConstantOffset * projectionScaledDirection;',
-        'vec4 tvalue = initialProjectionTextureValue;',
+        'vec4 tvalue = vec4(0.0);',
+        'int insideSampleCount = 0;',
         'for (int projectionSampleIdx = 0; projectionSampleIdx < projectionSlabNumberOfSamples; ++projectionSampleIdx) {',
         '  vec3 projectionSamplePosition = projectionStartPosition + float(projectionSampleIdx) * projectionStep;',
-        '  vec4 sampledTextureValue = texture(volumeTexture, projectionSamplePosition);'
+        '  if (any(lessThan(projectionSamplePosition, vec3(0.0))) || any(greaterThan(projectionSamplePosition, vec3(1.0)))) {',
+        '    continue;',
+        '  }',
+        '  vec4 sampledTextureValue = texture(volumeTexture, projectionSamplePosition);',
+        `  tvalue = insideSampleCount == 0 ? sampledTextureValue : ${combineSample};`,
+        '  ++insideSampleCount;',
+        '}',
+        'if (insideSampleCount == 0) {',
+        '  tvalue = texture(volumeTexture, volumePosTC);',
+        '}'
       );
-      switch (projectionMode) {
-        case ProjectionMode.MAX:
-          tcoordFSImpl.push('  tvalue = max(tvalue, sampledTextureValue);');
-          break;
-        case ProjectionMode.MIN:
-          tcoordFSImpl.push('  tvalue = min(tvalue, sampledTextureValue);');
-          break;
-        case ProjectionMode.AVERAGE:
-        default:
-          tcoordFSImpl.push('  tvalue = tvalue + sampledTextureValue;');
-          break;
-      }
-      tcoordFSImpl.push('}');
-
-      // Process the total if needed
       if (projectionMode === ProjectionMode.AVERAGE) {
         tcoordFSImpl.push(
-          'tvalue = tvalue / float(projectionSlabNumberOfSamples);'
+          'else {',
+          '  tvalue = tvalue / float(insideSampleCount);',
+          '}'
         );
       }
     } else {
