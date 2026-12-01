@@ -199,6 +199,8 @@ export interface vtkImageCPRMapper
   /**
    * The different modes of projection
    * Available modes include MIP, MinIP and AverageIP
+   * Only the samples inside the image are combined. If none of them is
+   * inside, the value at the center of the slab is used.
    */
   getProjectionMode(): ProjectionMode;
 
