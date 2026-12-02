@@ -1,12 +1,37 @@
+import { mat3, vec3 } from 'gl-matrix';
+
 import macro from 'vtk.js/Sources/macros';
 import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
 import vtkEdgeLocator from 'vtk.js/Sources/Common/DataModel/EdgeLocator';
+import vtkMatrixBuilder from 'vtk.js/Sources/Common/Core/MatrixBuilder';
 import vtkPolyData from 'vtk.js/Sources/Common/DataModel/PolyData';
 import * as vtkMath from 'vtk.js/Sources/Common/Core/Math';
 
 import vtkCaseTable from './caseTable';
 
 const { vtkErrorMacro, vtkDebugMacro } = macro;
+
+// ----------------------------------------------------------------------------
+// Global methods
+// ----------------------------------------------------------------------------
+
+// Matrix that rotates around the origin of the image by its direction. It
+// takes an output computed without applyDirection to world coordinates.
+function buildDirectionMatrix(imageData) {
+  const origin = imageData.getOrigin();
+  return vtkMatrixBuilder
+    .buildFromRadian()
+    .translate(origin[0], origin[1], origin[2])
+    .multiply3x3(imageData.getDirection())
+    .translate(-origin[0], -origin[1], -origin[2])
+    .getMatrix();
+}
+
+// ----------------------------------------------------------------------------
+// Static API
+// ----------------------------------------------------------------------------
+
+export const STATIC = { buildDirectionMatrix };
 
 // ----------------------------------------------------------------------------
 // vtkImageMarchingCubes methods
@@ -340,6 +365,36 @@ function vtkImageMarchingCubes(publicAPI, model) {
     }
     edgeLocator.initialize();
 
+    // The points and normals above are aligned with the image axes. Rotate
+    // them by the image direction, as VTK does with
+    // vtkImageTransform::TransformPointSet().
+    const direction = input.getDirection();
+    if (model.applyDirection && !vtkMath.isIdentity3x3(direction)) {
+      vtkMatrixBuilder
+        .buildFromRadian()
+        .setMatrix(buildDirectionMatrix(input))
+        .apply(pBuffer);
+
+      // Normals use the inverse transpose. The determinant keeps them on the
+      // same side of the triangles when the direction flips an axis.
+      const normalMatrix = mat3.invert([], direction);
+      mat3.transpose(normalMatrix, normalMatrix);
+      mat3.multiplyScalar(
+        normalMatrix,
+        normalMatrix,
+        mat3.determinant(direction)
+      );
+      const v = [];
+      for (let idx = 0; idx < nBuffer.length; idx += 3) {
+        vec3.set(v, nBuffer[idx], nBuffer[idx + 1], nBuffer[idx + 2]);
+        vec3.transformMat3(v, v, normalMatrix);
+        vec3.normalize(v, v);
+        nBuffer[idx] = v[0];
+        nBuffer[idx + 1] = v[1];
+        nBuffer[idx + 2] = v[2];
+      }
+    }
+
     // Update output
     const polydata = outData[0]?.initialize() || vtkPolyData.newInstance();
     polydata.getPoints().setData(new Float32Array(pBuffer), 3);
@@ -368,6 +423,7 @@ const DEFAULT_VALUES = {
   contourValue: 0,
   computeNormals: false,
   mergePoints: false,
+  applyDirection: false,
 };
 
 // ----------------------------------------------------------------------------
@@ -385,6 +441,7 @@ export function extend(publicAPI, model, initialValues = {}) {
     'contourValue',
     'computeNormals',
     'mergePoints',
+    'applyDirection',
   ]);
 
   // Object specific methods
@@ -398,4 +455,4 @@ export const newInstance = macro.newInstance(extend, 'vtkImageMarchingCubes');
 
 // ----------------------------------------------------------------------------
 
-export default { newInstance, extend };
+export default { newInstance, extend, ...STATIC };
