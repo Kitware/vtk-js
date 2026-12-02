@@ -1,5 +1,7 @@
+import { mat4 } from 'gl-matrix';
 import { vtkAlgorithm, vtkObject } from '../../../interfaces';
 import { Extent, TypedArray, Vector3 } from '../../../types';
+import vtkImageData from '../../../Common/DataModel/ImageData';
 
 /**
  *
@@ -8,11 +10,17 @@ export interface IImageMarchingCubesInitialValues {
   contourValue?: number;
   computeNormals?: boolean;
   mergePoints?: boolean;
+  applyDirection?: boolean;
 }
 
 type vtkImageMarchingCubesBase = vtkObject & vtkAlgorithm;
 
 export interface vtkImageMarchingCubes extends vtkImageMarchingCubesBase {
+  /**
+   * Get whether the output is rotated by the direction of the input image.
+   */
+  getApplyDirection(): boolean;
+
   /**
    * Get whether point normals are interpolated from the scalar gradient.
    */
@@ -152,6 +160,15 @@ export interface vtkImageMarchingCubes extends vtkImageMarchingCubesBase {
   requestData(inData: any, outData: any): void;
 
   /**
+   * Set whether the points and normals of the output are rotated by the
+   * direction of the input image. It is off by default: the output is then
+   * aligned with the image axes (origin + index * spacing), and
+   * buildDirectionMatrix gives the matrix that takes it to world coordinates.
+   * @param {Boolean} applyDirection
+   */
+  setApplyDirection(applyDirection: boolean): boolean;
+
+  /**
    * Set whether point normals are interpolated from the scalar gradient.
    * @param {Boolean} computeNormals
    */
@@ -192,6 +209,14 @@ export function newInstance(
 ): vtkImageMarchingCubes;
 
 /**
+ * Build the matrix that rotates around the origin of an image by its direction.
+ * It takes the output of a filter that does not apply the direction to world
+ * coordinates, for example with `actor.setUserMatrix()`.
+ * @param {vtkImageData} imageData the input of the filter
+ */
+export function buildDirectionMatrix(imageData: vtkImageData): mat4;
+
+/**
  * vtkImageMarchingCubes - generate an isosurface from a vtkImageData
  *
  * vtkImageMarchingCubes is a filter that takes a vtkImageData as input and
@@ -201,5 +226,12 @@ export function newInstance(
 export declare const vtkImageMarchingCubes: {
   newInstance: typeof newInstance;
   extend: typeof extend;
+  // static
+  buildDirectionMatrix: typeof buildDirectionMatrix;
 };
+
+export declare const STATIC: Readonly<{
+  buildDirectionMatrix: typeof buildDirectionMatrix;
+}>;
+
 export default vtkImageMarchingCubes;
