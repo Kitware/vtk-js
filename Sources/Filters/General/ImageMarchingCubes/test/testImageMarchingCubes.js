@@ -1,5 +1,4 @@
 import { it, expect } from 'vitest';
-import { vec3 } from 'gl-matrix';
 import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
 import vtkImageData from 'vtk.js/Sources/Common/DataModel/ImageData';
 import vtkImageMarchingCubes from 'vtk.js/Sources/Filters/General/ImageMarchingCubes';
@@ -74,26 +73,13 @@ it('Test vtkImageMarchingCubes with the identity direction', () => {
 });
 
 it('Test vtkImageMarchingCubes leaves the direction out by default', () => {
-  const rotation = [0, 1, 0, -1, 0, 0, 0, 0, 1];
-  const { image, output } = contourImage(rotation, false);
+  const { output } = contourImage([0, 1, 0, -1, 0, 0, 0, 0, 1], false);
 
   expect(vtkImageMarchingCubes.newInstance().getApplyDirection()).toBe(false);
   expect(output.getBounds()).toEqual([11.5, 11.5, 20, 26, 30, 36]);
   const normals = output.getPointData().getNormals().getData();
   for (let idx = 0; idx < normals.length; idx += 3) {
     expect(Array.from(normals.slice(idx, idx + 3))).toEqual([-1, 0, 0]);
-  }
-
-  // buildDirectionMatrix takes these points to the ones of applyDirection
-  const matrix = vtkImageMarchingCubes.buildDirectionMatrix(image);
-  const points = output.getPoints().getData();
-  const rotatedPoints = contourImage(rotation).output.getPoints().getData();
-  expect(points.length).toBe(rotatedPoints.length);
-  for (let idx = 0; idx < points.length; idx += 3) {
-    const point = vec3.transformMat4([], points.slice(idx, idx + 3), matrix);
-    expect(
-      vtkMath.areEquals(point, rotatedPoints.slice(idx, idx + 3))
-    ).toBeTruthy();
   }
 });
 
@@ -125,7 +111,13 @@ it('Test vtkImageMarchingCubes with a flipped direction', () => {
 
   expect(flipped.output.getBounds()).toEqual([11.5, 11.5, 20, 26, 24, 30]);
 
-  // The normals stay on the same side of the triangles
+  // The normals keep their direction: the flipped axis is not theirs
+  const normals = flipped.output.getPointData().getNormals().getData();
+  for (let idx = 0; idx < normals.length; idx += 3) {
+    expect(Array.from(normals.slice(idx, idx + 3))).toEqual([-1, 0, 0]);
+  }
+
+  // The triangles are reversed, and still face the side of their normals
   expect(getTriangleSides(flipped.output)).toEqual(
     getTriangleSides(identity.output)
   );

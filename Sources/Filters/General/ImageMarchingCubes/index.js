@@ -10,12 +10,7 @@ import vtkCaseTable from './caseTable';
 
 const { vtkErrorMacro, vtkDebugMacro } = macro;
 
-// ----------------------------------------------------------------------------
-// Global methods
-// ----------------------------------------------------------------------------
-
-// Matrix that rotates around the origin of the image by its direction. It
-// takes an output computed without applyDirection to world coordinates.
+// Matrix that rotates around the origin of the image by its direction
 function buildDirectionMatrix(imageData) {
   const origin = imageData.getOrigin();
   return vtkMatrixBuilder
@@ -25,12 +20,6 @@ function buildDirectionMatrix(imageData) {
     .translate(-origin[0], -origin[1], -origin[2])
     .getMatrix();
 }
-
-// ----------------------------------------------------------------------------
-// Static API
-// ----------------------------------------------------------------------------
-
-export const STATIC = { buildDirectionMatrix };
 
 // ----------------------------------------------------------------------------
 // vtkImageMarchingCubes methods
@@ -365,14 +354,24 @@ function vtkImageMarchingCubes(publicAPI, model) {
     edgeLocator.initialize();
 
     // The points and normals above are aligned with the image axes. Rotate
-    // them by the image direction, as VTK does with
-    // vtkImageTransform::TransformPointSet().
+    // them by the image direction.
     const direction = input.getDirection();
     const transform =
       model.applyDirection && !vtkMath.isIdentity3x3(direction)
         ? vtkTransform.newInstance({ matrix: buildDirectionMatrix(input) })
         : null;
-    transform?.transformPoints(pBuffer, pBuffer);
+    if (transform) {
+      transform.transformPoints(pBuffer, pBuffer);
+      // A direction that flips an axis mirrors the triangles. Reverse their
+      // point order, so that they keep facing the side their normals point to.
+      if (vtkMath.determinant3x3(direction) < 0) {
+        for (let idx = 0; idx < tBuffer.length; idx += 4) {
+          const pointId = tBuffer[idx + 2];
+          tBuffer[idx + 2] = tBuffer[idx + 3];
+          tBuffer[idx + 3] = pointId;
+        }
+      }
+    }
 
     // Update output
     const polydata = outData[0]?.initialize() || vtkPolyData.newInstance();
@@ -387,14 +386,6 @@ function vtkImageMarchingCubes(publicAPI, model) {
       });
       if (transform) {
         transform.transformNormals(normals, normals);
-        // vtkTransform leaves out the sign of the determinant. It keeps the
-        // normals on the same side of the triangles when the direction flips
-        // an axis.
-        if (vtkMath.determinant3x3(direction) < 0) {
-          for (let idx = 0; idx < nData.length; idx++) {
-            nData[idx] = -nData[idx];
-          }
-        }
       }
       polydata.getPointData().setNormals(normals);
     }
@@ -445,4 +436,4 @@ export const newInstance = macro.newInstance(extend, 'vtkImageMarchingCubes');
 
 // ----------------------------------------------------------------------------
 
-export default { newInstance, extend, ...STATIC };
+export default { newInstance, extend };

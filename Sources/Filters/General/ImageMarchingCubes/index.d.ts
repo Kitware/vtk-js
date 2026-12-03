@@ -1,7 +1,5 @@
-import { mat4 } from 'gl-matrix';
 import { vtkAlgorithm, vtkObject } from '../../../interfaces';
 import { Extent, TypedArray, Vector3 } from '../../../types';
-import vtkImageData from '../../../Common/DataModel/ImageData';
 
 /**
  *
@@ -162,8 +160,7 @@ export interface vtkImageMarchingCubes extends vtkImageMarchingCubesBase {
   /**
    * Set whether the points and normals of the output are rotated by the
    * direction of the input image. It is off by default: the output is then
-   * aligned with the image axes (origin + index * spacing), and
-   * buildDirectionMatrix gives the matrix that takes it to world coordinates.
+   * aligned with the image axes (origin + index * spacing).
    * @param {Boolean} applyDirection
    */
   setApplyDirection(applyDirection: boolean): boolean;
@@ -209,14 +206,6 @@ export function newInstance(
 ): vtkImageMarchingCubes;
 
 /**
- * Build the matrix that rotates around the origin of an image by its direction.
- * It takes the output of a filter that does not apply the direction to world
- * coordinates, for example with `actor.setUserMatrix()`.
- * @param {vtkImageData} imageData the input of the filter
- */
-export function buildDirectionMatrix(imageData: vtkImageData): mat4;
-
-/**
  * vtkImageMarchingCubes - generate an isosurface from a vtkImageData
  *
  * vtkImageMarchingCubes is a filter that takes a vtkImageData as input and
@@ -226,12 +215,5 @@ export function buildDirectionMatrix(imageData: vtkImageData): mat4;
 export declare const vtkImageMarchingCubes: {
   newInstance: typeof newInstance;
   extend: typeof extend;
-  // static
-  buildDirectionMatrix: typeof buildDirectionMatrix;
 };
-
-export declare const STATIC: Readonly<{
-  buildDirectionMatrix: typeof buildDirectionMatrix;
-}>;
-
 export default vtkImageMarchingCubes;
