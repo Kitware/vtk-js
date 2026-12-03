@@ -1,10 +1,9 @@
-import { mat3, vec3 } from 'gl-matrix';
-
 import macro from 'vtk.js/Sources/macros';
 import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
 import vtkEdgeLocator from 'vtk.js/Sources/Common/DataModel/EdgeLocator';
 import vtkMatrixBuilder from 'vtk.js/Sources/Common/Core/MatrixBuilder';
 import vtkPolyData from 'vtk.js/Sources/Common/DataModel/PolyData';
+import vtkTransform from 'vtk.js/Sources/Common/Transform/Transform';
 import * as vtkMath from 'vtk.js/Sources/Common/Core/Math';
 
 import vtkCaseTable from './caseTable';
@@ -369,31 +368,11 @@ function vtkImageMarchingCubes(publicAPI, model) {
     // them by the image direction, as VTK does with
     // vtkImageTransform::TransformPointSet().
     const direction = input.getDirection();
-    if (model.applyDirection && !vtkMath.isIdentity3x3(direction)) {
-      vtkMatrixBuilder
-        .buildFromRadian()
-        .setMatrix(buildDirectionMatrix(input))
-        .apply(pBuffer);
-
-      // Normals use the inverse transpose. The determinant keeps them on the
-      // same side of the triangles when the direction flips an axis.
-      const normalMatrix = mat3.invert([], direction);
-      mat3.transpose(normalMatrix, normalMatrix);
-      mat3.multiplyScalar(
-        normalMatrix,
-        normalMatrix,
-        mat3.determinant(direction)
-      );
-      const v = [];
-      for (let idx = 0; idx < nBuffer.length; idx += 3) {
-        vec3.set(v, nBuffer[idx], nBuffer[idx + 1], nBuffer[idx + 2]);
-        vec3.transformMat3(v, v, normalMatrix);
-        vec3.normalize(v, v);
-        nBuffer[idx] = v[0];
-        nBuffer[idx + 1] = v[1];
-        nBuffer[idx + 2] = v[2];
-      }
-    }
+    const transform =
+      model.applyDirection && !vtkMath.isIdentity3x3(direction)
+        ? vtkTransform.newInstance({ matrix: buildDirectionMatrix(input) })
+        : null;
+    transform?.transformPoints(pBuffer, pBuffer);
 
     // Update output
     const polydata = outData[0]?.initialize() || vtkPolyData.newInstance();
@@ -406,6 +385,17 @@ function vtkImageMarchingCubes(publicAPI, model) {
         values: nData,
         name: 'Normals',
       });
+      if (transform) {
+        transform.transformNormals(normals, normals);
+        // vtkTransform leaves out the sign of the determinant. It keeps the
+        // normals on the same side of the triangles when the direction flips
+        // an axis.
+        if (vtkMath.determinant3x3(direction) < 0) {
+          for (let idx = 0; idx < nData.length; idx++) {
+            nData[idx] = -nData[idx];
+          }
+        }
+      }
       polydata.getPointData().setNormals(normals);
     }
     outData[0] = polydata;
