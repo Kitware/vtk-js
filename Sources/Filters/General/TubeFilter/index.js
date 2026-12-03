@@ -102,7 +102,7 @@ function vtkTubeFilter(publicAPI, model) {
                 vtkMath.cross(sPrev, sNext, n);
                 if (vtkMath.norm(n) > 1.0e-3) {
                   normal = n;
-                  sPrev = sNext;
+                  sPrev = sNext.slice();
                   break;
                 }
               }
@@ -173,10 +173,14 @@ function vtkTubeFilter(publicAPI, model) {
                   normals.setTuple(linePts[j], normal);
                 }
                 lastNormalId = sNextId;
-                sPrev = sNext;
+                sPrev = sNext.slice();
 
                 // compute next normal
-                normal = f1 * q + f2 * w;
+                normal = [
+                  f1 * q[0] + f2 * w[0],
+                  f1 * q[1] + f2 * w[1],
+                  f1 * q[2] + f2 * w[2],
+                ];
               }
             }
           }
