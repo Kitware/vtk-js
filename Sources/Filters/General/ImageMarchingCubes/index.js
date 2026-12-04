@@ -3,6 +3,7 @@ import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
 import vtkEdgeLocator from 'vtk.js/Sources/Common/DataModel/EdgeLocator';
 import vtkMatrixBuilder from 'vtk.js/Sources/Common/Core/MatrixBuilder';
 import vtkPolyData from 'vtk.js/Sources/Common/DataModel/PolyData';
+import vtkReverseSense from 'vtk.js/Sources/Filters/Core/ReverseSense';
 import vtkTransform from 'vtk.js/Sources/Common/Transform/Transform';
 import * as vtkMath from 'vtk.js/Sources/Common/Core/Math';
 
@@ -362,19 +363,10 @@ function vtkImageMarchingCubes(publicAPI, model) {
         : null;
     if (transform) {
       transform.transformPoints(pBuffer, pBuffer);
-      // A direction that flips an axis mirrors the triangles. Reverse their
-      // point order, so that they keep facing the side their normals point to.
-      if (vtkMath.determinant3x3(direction) < 0) {
-        for (let idx = 0; idx < tBuffer.length; idx += 4) {
-          const pointId = tBuffer[idx + 2];
-          tBuffer[idx + 2] = tBuffer[idx + 3];
-          tBuffer[idx + 3] = pointId;
-        }
-      }
     }
 
     // Update output
-    const polydata = outData[0]?.initialize() || vtkPolyData.newInstance();
+    let polydata = outData[0]?.initialize() || vtkPolyData.newInstance();
     polydata.getPoints().setData(new Float32Array(pBuffer), 3);
     polydata.getPolys().setData(new Uint32Array(tBuffer));
     if (model.computeNormals) {
@@ -388,6 +380,13 @@ function vtkImageMarchingCubes(publicAPI, model) {
         transform.transformNormals(normals, normals);
       }
       polydata.getPointData().setNormals(normals);
+    }
+    if (transform && vtkMath.determinant3x3(direction) < 0) {
+      // A direction that flips an axis mirrors the triangles. Reverse them, so
+      // that they keep facing the side their normals point to.
+      const reverseSense = vtkReverseSense.newInstance();
+      reverseSense.setInputData(polydata);
+      polydata = reverseSense.getOutputData();
     }
     outData[0] = polydata;
 
