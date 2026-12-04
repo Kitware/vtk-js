@@ -14,7 +14,7 @@ r"""
         $ vtkpython .../vtk_server.py
 
     Any VTK Web executable script comes with a set of standard arguments that
-    can be overriden if need be::
+    can be overridden if need be::
         --host localhost
              Interface on which the HTTP server will listen.
 

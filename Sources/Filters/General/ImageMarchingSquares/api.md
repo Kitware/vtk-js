@@ -25,5 +25,5 @@ default the slicingMode = 2.
 ### mergePoints
 
 As lines forming the isolines are generated, indicate whether
-conincident points are to be merged. Merging produces connected polylines
+coincident points are to be merged. Merging produces connected polylines
 at the cost of additional memory and computation.

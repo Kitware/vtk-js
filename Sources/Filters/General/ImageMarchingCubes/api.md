@@ -20,7 +20,7 @@ additional computation.
 ### mergePoints
 
 As triangles forming the isosurface are generated, indicate whether
-conincident points are to be merged. Merging produces watertight surfaces
+coincident points are to be merged. Merging produces watertight surfaces
 at the cost of additional memory and computation.
 
 ### applyDirection
