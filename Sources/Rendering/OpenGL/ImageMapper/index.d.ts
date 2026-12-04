@@ -3,6 +3,7 @@ import { ICoincidentTopology } from '../../Core/Mapper/CoincidentTopologyHelper'
 import { vtkImageSlice } from '../../Core/ImageSlice';
 import { vtkRenderer } from '../../Core/Renderer';
 import vtkOpenGLTexture from '../Texture';
+import vtkOpenGLRenderWindow from '../RenderWindow';
 import { vtkRenderPass } from '../../SceneGraph/RenderPass';
 import { IViewNodeInitialValues, vtkViewNode } from '../../SceneGraph/ViewNode';
 
@@ -35,6 +36,9 @@ export interface IOpenGLImageMapperInitialValues extends IViewNodeInitialValues 
 }
 
 export interface vtkOpenGLImageMapper extends vtkViewNode {
+  /** Release the GPU resources this mapper owns and its hold on shared lookup textures. */
+  releaseGraphicsResources(renderWindow?: vtkOpenGLRenderWindow): void;
+
   /**
    * Apply the shader replacements a renderable declares under its OpenGL view
    * specific properties.
