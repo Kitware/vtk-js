@@ -4,6 +4,7 @@ import { ICoincidentTopology } from '../../Core/Mapper/CoincidentTopologyHelper'
 import { vtkImageSlice } from '../../Core/ImageSlice';
 import { vtkRenderer } from '../../Core/Renderer';
 import vtkOpenGLTexture from '../Texture';
+import vtkOpenGLRenderWindow from '../RenderWindow';
 import { vtkRenderPass } from '../../SceneGraph/RenderPass';
 import { IViewNodeInitialValues, vtkViewNode } from '../../SceneGraph/ViewNode';
 
@@ -42,6 +43,9 @@ type vtkOpenGLImageCPRMapperBase = vtkViewNode &
   Omit<vtkAlgorithm, 'getOutputData' | 'getOutputPort'>;
 
 export interface vtkOpenGLImageCPRMapper extends vtkOpenGLImageCPRMapperBase {
+  /** Release the GPU resources this mapper owns and its hold on shared textures. */
+  releaseGraphicsResources(renderWindow?: vtkOpenGLRenderWindow): void;
+
   /**
    * Build the volume, color and opacity textures, and the vertex buffer of the
    * quads the straightened image is drawn on.
