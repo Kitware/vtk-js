@@ -9,7 +9,7 @@ hws.setArea(...);
 const selection = hwl.select();
 ```
 
-select() will capture the bufferes needed and then call generateSelection() on the area specified in setArea.  If you want to perform multiple selections and you know your image is not changing, then you can capture the buffers once and then make multiple generateSelection calls for example
+select() will capture the buffers needed and then call generateSelection() on the area specified in setArea.  If you want to perform multiple selections and you know your image is not changing, then you can capture the buffers once and then make multiple generateSelection calls for example
 
 ```
 const hws = vtkOpenGLHardwareSelector.newInstance();

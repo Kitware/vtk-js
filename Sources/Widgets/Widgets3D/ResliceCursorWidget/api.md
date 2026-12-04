@@ -32,7 +32,7 @@ These sub states contain :
 
 - Planes: Contains the normal and viewUp of the YZ_, XZ_ and XY_PLANE views (which is updated when a rotation is applied). It's used to compute the resliced image
 
-- scrollingMethod: Define which mouse button is used to scroll (use [Contants.js](https://github.com/Kitware/vtk-js/blob/master/Sources/Widgets/Widgets3D/ResliceCursorWidget/Constants.js)):
+- scrollingMethod: Define which mouse button is used to scroll (use [Constants.js](https://github.com/Kitware/vtk-js/blob/master/Sources/Widgets/Widgets3D/ResliceCursorWidget/Constants.js)):
   * MIDDLE_MOUSE_BUTTON : Default
   * LEFT_MOUSE_BUTTON
   * RIGHT_MOUSE_BUTTON
@@ -46,7 +46,7 @@ renderer[axis].widgetInstance.onWidgetChange(() => {
 	renderer
 		// No need to update plane nor refresh when interaction
 		// is on current view. Plane can't be changed with interaction on current
-		// view. Refreshs happen automatically with `animation`.
+		// view. Refreshes happen automatically with `animation`.
 		.filter((_, index) => index !== axis)
 		.forEach((viewer) => {
 			// update widget
