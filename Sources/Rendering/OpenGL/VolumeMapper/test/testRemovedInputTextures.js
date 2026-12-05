@@ -118,12 +118,16 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
   }
 );
 
-it.skipIf(__VTK_TEST_NO_WEBGL__)(
-  'picks nothing in a volume whose first input slot is empty',
-  async () => {
+it.skipIf(__VTK_TEST_NO_WEBGL__).each([
+  ['empty', (mapper) => mapper.setInputData(null, 0)],
+  ['deleted', (mapper, first) => first.delete()],
+])(
+  'picks nothing in a volume whose first input is %s',
+  async (state, removeFirstInput) => {
     const gc = testUtils.createGarbageCollector();
     onTestFinished(() => gc.releaseResources());
-    const scene = createScene(gc, [createImage(), createImage()]);
+    const [first, second] = [createImage(), createImage()];
+    const scene = createScene(gc, [first, second]);
     await scene.render();
     const picker = gc.registerResource(vtkCellPicker.newInstance());
     picker.setPickFromList(true);
@@ -134,7 +138,7 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     picker.pick(center, scene.renderer);
     expect(picker.getActors()).toEqual([scene.volume]);
 
-    scene.mapper.setInputData(null, 0);
+    removeFirstInput(scene.mapper, first);
     picker.pick(center, scene.renderer);
     expect(picker.getActors()).toEqual([]);
   }
