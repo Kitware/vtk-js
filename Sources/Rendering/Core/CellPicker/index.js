@@ -269,6 +269,9 @@ function vtkCellPicker(publicAPI, model) {
     let tMin = Number.MAX_VALUE;
     const mapper = volume.getMapper();
     const imageData = mapper.getInputData();
+    if (!imageData) {
+      return tMin;
+    }
     const dims = imageData.getDimensions();
     const scalars = imageData.getPointData().getScalars().getData();
     const extent = imageData.getExtent();

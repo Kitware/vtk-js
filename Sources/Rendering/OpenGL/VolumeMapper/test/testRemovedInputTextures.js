@@ -1,7 +1,8 @@
-import { it, expect, vi } from 'vitest';
+import { it, expect, vi, onTestFinished } from 'vitest';
 import testUtils from 'vtk.js/Sources/Testing/testUtils';
 import { createTrackedRenderView } from 'vtk.js/Sources/Testing/renderTestUtils';
 
+import vtkCellPicker from 'vtk.js/Sources/Rendering/Core/CellPicker';
 import vtkColorTransferFunction from 'vtk.js/Sources/Rendering/Core/ColorTransferFunction';
 import vtkPiecewiseFunction from 'vtk.js/Sources/Common/DataModel/PiecewiseFunction';
 import vtkVolume from 'vtk.js/Sources/Rendering/Core/Volume';
@@ -34,7 +35,7 @@ function createScene(gc, images) {
     renderWindow.render();
     return image;
   };
-  return { view, mapper, render };
+  return { view, renderer, volume, mapper, render };
 }
 
 const createImage = () => testUtils.createImage([8, 8, 8], [1, 1, 1]);
@@ -48,6 +49,7 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
   'frees the texture of a removed input',
   async () => {
     const gc = testUtils.createGarbageCollector();
+    onTestFinished(() => gc.releaseResources());
     const [first, second] = [createImage(), createImage()];
     const scene = createScene(gc, [first]);
     const oneInput = await scene.render();
@@ -67,6 +69,7 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
   'renders a volume whose first input slot is empty',
   async () => {
     const gc = testUtils.createGarbageCollector();
+    onTestFinished(() => gc.releaseResources());
     const [first, second] = [createImage(), createImage()];
     const scene = createScene(gc, [second]);
     const secondOnly = await scene.render();
@@ -82,6 +85,7 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
   'keeps the textures of reordered inputs',
   async () => {
     const gc = testUtils.createGarbageCollector();
+    onTestFinished(() => gc.releaseResources());
     const [first, second] = [createImage(), createImage()];
     const scene = createScene(gc, [first, second]);
     const drawn = await scene.render();
@@ -94,5 +98,44 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     scene.mapper.setInputData(second, 1);
     expect(await scene.render()).toBe(drawn);
     expect(uploads).not.toHaveBeenCalled();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'creates no texture on frames after an input is removed',
+  async () => {
+    const gc = testUtils.createGarbageCollector();
+    onTestFinished(() => gc.releaseResources());
+    const scene = createScene(gc, [createImage(), createImage()]);
+    await scene.render();
+    scene.mapper.setInputData(null, 1);
+    await scene.render();
+    const created = vi.spyOn(scene.view.getContext(), 'createTexture');
+
+    await scene.render();
+    await scene.render();
+    expect(created).not.toHaveBeenCalled();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'picks nothing in a volume whose first input slot is empty',
+  async () => {
+    const gc = testUtils.createGarbageCollector();
+    onTestFinished(() => gc.releaseResources());
+    const scene = createScene(gc, [createImage(), createImage()]);
+    await scene.render();
+    const picker = gc.registerResource(vtkCellPicker.newInstance());
+    picker.setPickFromList(true);
+    picker.initializePickList();
+    picker.addPickList(scene.volume);
+    const [width, height] = scene.view.getSize();
+    const center = [width / 2, height / 2, 0];
+    picker.pick(center, scene.renderer);
+    expect(picker.getActors()).toEqual([scene.volume]);
+
+    scene.mapper.setInputData(null, 0);
+    picker.pick(center, scene.renderer);
+    expect(picker.getActors()).toEqual([]);
   }
 );
