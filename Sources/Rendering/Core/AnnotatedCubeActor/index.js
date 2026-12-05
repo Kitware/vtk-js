@@ -40,6 +40,7 @@ function vtkAnnotatedCubeActor(publicAPI, model) {
   const mapper = vtkMapper.newInstance();
   const texture = vtkTexture.newInstance();
   texture.setInterpolate(true);
+  texture.setCubeMap(true);
 
   // private methods
 
