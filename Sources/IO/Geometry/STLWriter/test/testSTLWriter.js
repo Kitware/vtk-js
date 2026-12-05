@@ -64,3 +64,13 @@ it('vtkSTLWriter writes the triangle count as the facet count', () => {
   expect(view.getUint32(80, true)).toBe(1);
   expect((view.byteLength - 84) / 50).toBe(1);
 });
+
+it('vtkSTLWriter returns the same file from a second getOutputData', () => {
+  const writer = vtkSTLWriter.newInstance({ format: FormatTypes.ASCII });
+  writer.setInputData(makeQuadAndTriangle());
+  const text = writer.getOutputData();
+  expect(writer.getOutputData()).toBe(text);
+
+  writer.setFormat(FormatTypes.BINARY);
+  expect(writer.getOutputData()).toBeInstanceOf(DataView);
+});

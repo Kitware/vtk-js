@@ -854,10 +854,15 @@ export function algo(publicAPI, model, numberOfInputs, numberOfOutputs) {
 
     let count = numberOfOutputs;
     while (count--) {
-      if (!model.output[count] || model.output[count].isDeleted()) {
+      const output = model.output[count];
+      // A writer's output is the file content (a string or a DataView), which
+      // has no mtime of its own: use the time the algorithm produced it.
+      // isA() cannot be used here: delete() clears the class hierarchy.
+      const isTracked = typeof output?.isDeleted === 'function';
+      if (!output || (isTracked && output.isDeleted())) {
         return true;
       }
-      const mt = model.output[count].getMTime();
+      const mt = isTracked ? output.getMTime() : model.dataComputeTime;
       if (mt < localMTime) {
         return true;
       }
@@ -924,6 +929,7 @@ export function algo(publicAPI, model, numberOfInputs, numberOfOutputs) {
       publicAPI.shouldUpdate()
     ) {
       publicAPI.requestData(ins, model.output);
+      model.dataComputeTime = getCurrentGlobalMTime();
     }
   };
 
