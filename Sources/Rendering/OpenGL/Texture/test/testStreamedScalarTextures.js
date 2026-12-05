@@ -109,7 +109,7 @@ describe.each([
       'texture release',
       'scalar replacement',
       'duplicate input',
-      ...(name === 'reslice' ? ['input removal'] : []),
+      'input removal',
     ])('streams scalar updates after %s', async (state) => {
     const gc = testUtils.createGarbageCollector();
     onTestFinished(() => gc.releaseResources());
