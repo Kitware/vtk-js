@@ -40,7 +40,8 @@ function vtkWebGPUVolume(publicAPI, model) {
       // This backend draws the first input only, while the mapper takes its
       // bounds from the first valid one
       const mapper = model.renderable.getMapper();
-      if (!mapper.getInputData()) {
+      const firstInput = mapper.getInputData();
+      if (!firstInput || firstInput.isDeleted()) {
         return;
       }
 
