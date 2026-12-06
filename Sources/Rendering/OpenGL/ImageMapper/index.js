@@ -1149,12 +1149,13 @@ function vtkOpenGLImageMapper(publicAPI, model) {
       if (firstPwFunc) {
         const pwfFloatTable = new Float32Array(pwfSize);
         const tmpTable = new Float32Array(pwfWidth);
+        const componentSize = pwfSize / numIComps;
 
         for (let c = 0; c < numIComps; ++c) {
           const pwfun = actorProperty.getPiecewiseFunction(c);
           if (pwfun === null) {
             // Piecewise constant max if no function supplied for this component
-            pwfFloatTable.fill(1.0);
+            pwfFloatTable.fill(1.0, c * componentSize, (c + 1) * componentSize);
           } else {
             const pwfRange = pwfun.getRange();
             pwfun.getTable(pwfRange[0], pwfRange[1], pwfWidth, tmpTable, 1);
