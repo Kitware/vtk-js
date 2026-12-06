@@ -390,7 +390,7 @@ function vtkOpenGLImageMapper(publicAPI, model) {
                   float scalarOpacity = texture2D(pwfTexture1, vec2(centerValue * pwfscale0 + pwfshift0, 0.5)).r;
                   float opacityToUse = scalarOpacity * opacity;
                   int segmentIndex = int(round(centerValue * labelScale + labelShift));
-                  float textureCoordinate = float(segmentIndex - 1) / labelOutlineTextureWidth;
+                  float textureCoordinate = (float(segmentIndex) - 0.5) / labelOutlineTextureWidth;
                   float textureValue = texture2D(labelOutlineTexture1, vec2(textureCoordinate, 0.5)).r;
                   float outlineOpacity = texture2D(labelOutlineOpacityTexture1, vec2(textureCoordinate, 0.5)).r;
                   int actualThickness = int(textureValue * 255.0);

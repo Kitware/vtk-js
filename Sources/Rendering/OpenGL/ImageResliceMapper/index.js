@@ -1184,7 +1184,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
           int segmentIndex = int(round(labelValue * labelScale${inputIdx} + labelOffset${inputIdx}));
 
           if (segmentIndex > 0) {
-            float textureCoordinate = float(segmentIndex - 1) / labelOutlineTextureWidth;
+            float textureCoordinate = (float(segmentIndex) - 0.5) / labelOutlineTextureWidth;
             float labelmapRow = (float(${labelArrayIdx}) + 0.5) / numLabelmaps;
             float thicknessValue = texture2D(labelOutlineThicknessTexture, vec2(textureCoordinate, labelmapRow)).r;
             float labelOutlineOpacityValue = texture2D(labelOutlineOpacityTexture, vec2(textureCoordinate, labelmapRow)).r;
@@ -1455,7 +1455,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
           int neighborMask = 0;
           for (int s = 1; s < 32; ++s) {
             if ((centerMask & (1 << s)) == 0) { continue; }
-            float thicknessCoordinate = (float(s) - 1.0) / labelOutlineTextureWidth;
+            float thicknessCoordinate = (float(s) - 0.5) / labelOutlineTextureWidth;
             int segmentThickness = max(1, int(texture2D(labelOutlineThicknessTexture, vec2(thicknessCoordinate, labelmapRow)).r * 255.0));
             if (segmentThickness != prevThickness) {
               vec3 outlineOffset1 = outlineTangent1_0 * texelSize0 * float(segmentThickness);
@@ -1487,7 +1487,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
             }
             float labelValue = (float(edgeLabel) - labelOffset0) / labelScale0;
             vec3 edgeColor = texture2D(colorTexture1, vec2(labelValue * cscale0 + cshift0, 0.5)).rgb;
-            float opacityCoordinate = (float(edgeLabel) - 1.0) / labelOutlineTextureWidth;
+            float opacityCoordinate = (float(edgeLabel) - 0.5) / labelOutlineTextureWidth;
             float edgeOpacity = texture2D(labelOutlineOpacityTexture, vec2(opacityCoordinate, labelmapRow)).r;
             slabOutlineResult = vec4(edgeColor, edgeOpacity);
           } else {
@@ -1754,7 +1754,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
                 }
 
                 // Get outline parameters for this segment (row 0 for single labelmap)
-                float textureCoordinate = float(segmentIndex - 1) / labelOutlineTextureWidth;
+                float textureCoordinate = (float(segmentIndex) - 0.5) / labelOutlineTextureWidth;
                 float labelmapRow = 0.5 / numLabelmaps;
                 float thicknessValue = texture2D(labelOutlineThicknessTexture, vec2(textureCoordinate, labelmapRow)).r;
                 float outlineOpacity = texture2D(labelOutlineOpacityTexture, vec2(textureCoordinate, labelmapRow)).r;

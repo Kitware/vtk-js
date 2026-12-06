@@ -969,7 +969,7 @@ vec4 getColorForLabelOutline() {
 
   // Use texture sampling for outlineThickness
   float textureCoordinate =
-      float(segmentIndex - 1) / labelOutlineTextureWidth;
+      (float(segmentIndex) - 0.5) / labelOutlineTextureWidth;
   float textureValue =
       texture2D(labelOutlineThicknessTexture, vec2(textureCoordinate, 0.5)).r;
   int actualThickness = int(textureValue * 255.0);
@@ -1758,7 +1758,7 @@ void applyBlend(vec3 rayOriginVC, vec3 rayDirVC, float minDistance,
 
       // Use texture sampling for outlineThickness so that we can have
       // per segment thickness
-      float textureCoordinate = float(s - 1) / labelOutlineTextureWidth;
+      float textureCoordinate = (float(s) - 0.5) / labelOutlineTextureWidth;
       float textureValue =
           texture2D(labelOutlineThicknessTexture, vec2(textureCoordinate, 0.5)).r;
 
