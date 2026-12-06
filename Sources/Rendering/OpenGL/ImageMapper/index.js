@@ -196,7 +196,7 @@ function vtkOpenGLImageMapper(publicAPI, model) {
       // pwf shift and scale
       'uniform float pwfshift0;',
       'uniform float pwfscale0;',
-      'uniform sampler2D texture1;',
+      'uniform highp sampler2D texture1;',
       'uniform sampler2D colorTexture1;',
       'uniform sampler2D pwfTexture1;',
       'uniform float opacity;',
