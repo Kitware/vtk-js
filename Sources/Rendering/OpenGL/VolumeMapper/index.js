@@ -1820,11 +1820,12 @@ function vtkOpenGLVolumeMapper(publicAPI, model) {
 
     // rebuild label outline thickness texture?
     const labelOutlineThicknessArray =
-      firstVolumeProperty.getLabelOutlineThickness();
+      firstVolumeProperty.getLabelOutlineThicknessByReference();
     const lTex = model._openGLRenderWindow.getGraphicsResourceForObject(
       labelOutlineThicknessArray
     );
-    const labelOutlineThicknessHash = labelOutlineThicknessArray.join('-');
+    // the width too, so that a new width rebuilds the texture
+    const labelOutlineThicknessHash = `${labelOutlineThicknessArray.join('-')}:${model.renderable.getLabelOutlineTextureWidth()}`;
     const reBuildL =
       !lTex?.oglObject?.getHandle() || lTex?.hash !== labelOutlineThicknessHash;
     if (reBuildL) {
