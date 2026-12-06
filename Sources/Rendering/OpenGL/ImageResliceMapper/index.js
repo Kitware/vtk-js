@@ -1000,13 +1000,10 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
         model.labelOutlineOpacityTexture.getTextureUnit();
       program.setUniformi('labelOutlineOpacityTexture', outlineOpacityUnit);
 
-      let textureWidth = model.renderable.getLabelOutlineTextureWidth();
-      if (textureWidth <= 0) {
-        textureWidth = model.context.getParameter(
-          model.context.MAX_TEXTURE_SIZE
-        );
-      }
-      program.setUniformf('labelOutlineTextureWidth', textureWidth);
+      program.setUniformf(
+        'labelOutlineTextureWidth',
+        model.labelOutlineThicknessTexture.getWidth()
+      );
       program.setUniformf('numLabelmaps', model.labelOutlineProperties.length);
 
       // Labels are read back at their value, whatever the texture's storage
@@ -2010,10 +2007,12 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
     hashKey,
     textureKey
   ) {
-    const { hash } = getLabelOutlineTextureParameters(
+    const { hash: dataHash } = getLabelOutlineTextureParameters(
       dataArrays.map((dataArray) => ({ property: dataArray })),
       (property) => property
     );
+    // the width too, so that a new width rebuilds the texture
+    const hash = `${dataHash}:${model.renderable.getLabelOutlineTextureWidth()}`;
     if (hash === model[hashKey]) {
       return;
     }
