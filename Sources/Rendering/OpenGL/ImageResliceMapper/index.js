@@ -574,16 +574,14 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       const newOpacityTexture = vtkOpenGLTexture.newInstance();
       newOpacityTexture.setOpenGLRenderWindow(model._openGLRenderWindow);
       if (firstPwFunc) {
-        const pwfFloatTable = new Float32Array(pwfSize);
+        // Rows of a component without a function stay fully opaque
+        const pwfFloatTable = new Float32Array(pwfSize).fill(1.0);
         const tmpTable = new Float32Array(pwfWidth);
 
         for (let c = 0; c < numIComps; ++c) {
           // Use pre-collected opacity functions (handles both single and multi-texture modes)
           const pwfun = opacityFunctions[c];
-          if (pwfun === null) {
-            // Piecewise constant max if no function supplied for this component
-            pwfFloatTable.fill(1.0);
-          } else {
+          if (pwfun) {
             const pwfRange = pwfun.getRange();
             pwfun.getTable(pwfRange[0], pwfRange[1], pwfWidth, tmpTable, 1);
             // adjust for sample distance etc
