@@ -27,23 +27,15 @@ function vtkWebGPUShaderCache(publicAPI, model) {
   // Set our className
   model.classHierarchy.push('vtkWebGPUShaderCache');
 
+  // Keyed by code: the mapper hash also covers pipeline-only state.
   publicAPI.getShaderModule = (shaderDesc) => {
-    // has it already been created?
-    const sType = shaderDesc.getType();
-    const sHash = shaderDesc.getHash();
-    const keys = model._shaderModules.keys();
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i];
-      if (key.getHash() === sHash && key.getType() === sType) {
-        return model._shaderModules.get(key);
-      }
+    const code = shaderDesc.getCode();
+    let sm = model._shaderModules.get(code);
+    if (!sm) {
+      sm = vtkWebGPUShaderModule.newInstance();
+      sm.initialize(model.device, shaderDesc);
+      model._shaderModules.set(code, sm);
     }
-
-    // console.log(JSON.stringify(shaderDesc));
-
-    const sm = vtkWebGPUShaderModule.newInstance();
-    sm.initialize(model.device, shaderDesc);
-    model._shaderModules.set(shaderDesc, sm);
     return sm;
   };
 }
