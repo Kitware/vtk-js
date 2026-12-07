@@ -26,6 +26,20 @@ function getImageDataFromURI(imageDataURI) {
   });
 }
 
+// RGBA at column x and row y of an ImageData, with rows counted from the top
+export function pixelAt(imageData, x, y) {
+  const offset = (y * imageData.width + x) * 4;
+  return Array.from(imageData.data.subarray(offset, offset + 4));
+}
+
+export function centerPixel(imageData) {
+  return pixelAt(
+    imageData,
+    Math.floor(imageData.width / 2),
+    Math.floor(imageData.height / 2)
+  );
+}
+
 /**
  * Compares two images
  * @param image the image under test

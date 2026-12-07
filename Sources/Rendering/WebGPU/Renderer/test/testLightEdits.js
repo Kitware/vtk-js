@@ -7,7 +7,7 @@ import vtkLight from 'vtk.js/Sources/Rendering/Core/Light';
 import vtkMapper from 'vtk.js/Sources/Rendering/Core/Mapper';
 import vtkRenderer from 'vtk.js/Sources/Rendering/Core/Renderer';
 import vtkRenderWindow from 'vtk.js/Sources/Rendering/Core/RenderWindow';
-import testUtils from 'vtk.js/Sources/Testing/testUtils';
+import testUtils, { centerPixel } from 'vtk.js/Sources/Testing/testUtils';
 
 const SIZE = 32;
 
@@ -16,7 +16,7 @@ const GREEN = [0, 255, 0];
 const YELLOW = [255, 255, 0];
 
 // A white diffuse plane facing a parallel camera, with a function that
-// renders a frame and returns the RGB at the center of the view.
+// renders a frame and returns the RGBA at the center of the view.
 async function createScene(gc) {
   const renderWindow = gc.registerResource(vtkRenderWindow.newInstance());
   const renderer = gc.registerResource(
@@ -60,16 +60,12 @@ async function createScene(gc) {
   camera.setPosition(0, 0, 4);
   camera.setClippingRange(1, 8);
 
-  const centerRGB = async () => {
+  const renderCenter = async () => {
     const image = view.captureNextImage();
     renderWindow.render();
-    const { data, width, height } = await testUtils.getImageDataFromURI(
-      await image
-    );
-    const at = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 4;
-    return Array.from(data.subarray(at, at + 3));
+    return centerPixel(await testUtils.getImageDataFromURI(await image));
   };
-  return { renderer, centerRGB };
+  return { renderer, renderCenter };
 }
 
 // A light in front of the plane, shining straight at it
@@ -83,7 +79,7 @@ function createLight(rgb) {
 }
 
 async function expectCenter(scene, expected) {
-  const actual = await scene.centerRGB();
+  const actual = await scene.renderCenter();
   expected.forEach((channel, i) => {
     expect(
       Math.abs(actual[i] - channel),

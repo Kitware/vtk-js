@@ -1,6 +1,9 @@
 import { it, expect } from 'vitest';
 import testUtils from 'vtk.js/Sources/Testing/testUtils';
-import { createTrackedRenderView } from 'vtk.js/Sources/Testing/renderTestUtils';
+import {
+  createTrackedRenderView,
+  readCenterPixel,
+} from 'vtk.js/Sources/Testing/renderTestUtils';
 
 import vtkColorTransferFunction from 'vtk.js/Sources/Rendering/Core/ColorTransferFunction';
 import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
@@ -101,13 +104,6 @@ function createUniformImageSliceActor(gc) {
   actor.getProperty().setRGBTransferFunction(0, color);
   actor.getProperty().setPiecewiseFunction(0, opacity);
   return actor;
-}
-
-function readCenterPixel(view) {
-  const gl = view.getContext();
-  const pixel = new Uint8Array(4);
-  gl.readPixels(100, 100, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-  return pixel;
 }
 
 it.skipIf(__VTK_TEST_NO_WEBGL__)(
