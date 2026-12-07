@@ -1,4 +1,4 @@
-import { mat4, quat, vec3 } from 'gl-matrix';
+import { mat3, mat4, quat, vec3 } from 'gl-matrix';
 import vtkBoundingBox from 'vtk.js/Sources/Common/DataModel/BoundingBox';
 import CoincidentTopologyHelper from 'vtk.js/Sources/Rendering/Core/Mapper/CoincidentTopologyHelper';
 import vtkAbstractImageMapper from 'vtk.js/Sources/Rendering/Core/AbstractImageMapper';
@@ -264,7 +264,7 @@ function vtkImageCPRMapper(publicAPI, model) {
   };
 
   publicAPI.setDirectionMatrix = (mat) => {
-    if (mat4.equals(mat, publicAPI.getDirectionMatrix())) {
+    if (mat3.equals(mat, publicAPI.getDirectionMatrix())) {
       return false;
     }
     model.tangentDirection = [mat[0], mat[1], mat[2]];
