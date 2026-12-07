@@ -38,6 +38,23 @@ export function createTrackedRenderView(gc, initialValues = {}) {
   return { tracker, renderer, renderWindow, view, emptySceneObjects };
 }
 
+// RGBA at the center of the WebGL view's current drawing buffer
+export function readCenterPixel(view) {
+  const gl = view.getContext();
+  const [width, height] = view.getSize();
+  const pixel = new Uint8Array(4);
+  gl.readPixels(
+    Math.floor(width / 2),
+    Math.floor(height / 2),
+    1,
+    1,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    pixel
+  );
+  return pixel;
+}
+
 // Releasing a mapper's resources must leave no GPU object behind and must not
 // change what the next render draws.
 export async function expectSameImageAfterRelease(createActor) {
