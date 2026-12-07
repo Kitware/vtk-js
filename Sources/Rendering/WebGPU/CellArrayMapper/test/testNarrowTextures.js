@@ -17,9 +17,9 @@ const BLUE = [0, 0, 255, 255];
 const GREEN = [0, 255, 0, 255];
 const WHITE = [255, 255, 255, 255];
 
-function makeTexture(gc, width, height, texels) {
+function makeTexture(gc, width, height, texels, depth = 1) {
   const image = gc.registerResource(vtkImageData.newInstance());
-  image.setDimensions(width, height, 1);
+  image.setDimensions(width, height, depth);
   image.getPointData().setScalars(
     vtkDataArray.newInstance({
       numberOfComponents: 4,
@@ -152,6 +152,27 @@ it.skipIf(!__VTK_TEST_WEBGPU__)(
         topRight: GREEN,
         bottomLeft: GREEN,
         bottomRight: GREEN,
+      });
+    } finally {
+      gc.releaseResources();
+    }
+  }
+);
+
+it.skipIf(!__VTK_TEST_WEBGPU__)(
+  'WebGPU meshes keep their color with a volume texture of one row and one column',
+  async () => {
+    const gc = testUtils.createGarbageCollector();
+    try {
+      const colors = await renderTexturedPlane(
+        gc,
+        makeTexture(gc, 1, 1, [RED, BLUE], 2)
+      );
+      expect(colors).toEqual({
+        topLeft: WHITE,
+        topRight: WHITE,
+        bottomLeft: WHITE,
+        bottomRight: WHITE,
       });
     } finally {
       gc.releaseResources();

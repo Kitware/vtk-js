@@ -74,9 +74,13 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   // An image with one slice is a 2D texture, also when it has one row, one
   // column or one texel, and texture coordinates with one or two components
   // reach the fragment shader as a vec2. Three components sample a volume.
+  // The depth tells the slices apart, as a 1x1xN volume has a dimensionality
+  // of one.
   const matchesTCoords = (texture) => {
-    const dimensionality = texture.getDimensionality?.();
-    return numComp <= 2 ? dimensionality <= 2 : dimensionality === numComp;
+    if (numComp <= 2) {
+      return (texture.getInputData?.()?.getDimensions()[2] ?? 1) === 1;
+    }
+    return texture.getDimensionality?.() === numComp;
   };
 
   const isSampleableTexture = (texture) =>
