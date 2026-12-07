@@ -303,7 +303,7 @@ function vtkTriangle(publicAPI, model) {
       x[0] = plane.x[0];
       x[1] = plane.x[1];
       x[2] = plane.x[2];
-      if (!plane.intersection) {
+      if (!plane.intersection || !plane.betweenPoints) {
         pcoords[0] = 0.0;
         pcoords[1] = 0.0;
         outObj.intersect = 0;
