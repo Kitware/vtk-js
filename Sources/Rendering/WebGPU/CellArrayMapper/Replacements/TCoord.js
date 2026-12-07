@@ -58,17 +58,29 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
 
   // Only an HTML image loads after it is set, so only an image texture
   // must wait for imageLoaded. The other sources have their data at once.
+  // A texture without a source has no binding to sample.
   const isTextureReady = (texture) => {
     if (texture.getImage?.()) {
       return !!texture.getImageLoaded?.();
     }
-    return true;
+    return !!(
+      texture.getInputData?.() ||
+      texture.getJsImageData?.() ||
+      texture.getCanvas?.() ||
+      texture.getImageBitmap?.()
+    );
+  };
+
+  // An image with one slice is a 2D texture, also when it has one row, one
+  // column or one texel, and texture coordinates with one or two components
+  // reach the fragment shader as a vec2. Three components sample a volume.
+  const matchesTCoords = (texture) => {
+    const dimensionality = texture.getDimensionality?.();
+    return numComp <= 2 ? dimensionality <= 2 : dimensionality === numComp;
   };
 
   const isSampleableTexture = (texture) =>
-    !!texture &&
-    isTextureReady(texture) &&
-    texture.getDimensionality?.() === numComp;
+    !!texture && isTextureReady(texture) && matchesTCoords(texture);
 
   const usedTextures = [];
   const addTextureSample = (texture, sampleCode) => {
