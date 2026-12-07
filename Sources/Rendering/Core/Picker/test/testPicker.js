@@ -72,6 +72,36 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)('vtkPicker.pick3DPoint - cone picking', () => {
 });
 
 it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'vtkPicker.pick3DPoint - points with 3 components',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const renderer = setupRenderingComponents(gc);
+
+    const coneSource = vtkConeSource.newInstance({
+      center: [0, 0, 0],
+      radius: 1,
+      height: 2,
+      direction: [1, 0, 0],
+    });
+
+    const coneActor = createRenderingPipeline(coneSource);
+    renderer.addActor(coneActor);
+
+    const picker = vtkPicker.newInstance();
+
+    picker.pick3DPoint([-1, 0, 0], [2, 0, 0], renderer);
+
+    const pickedActors = picker.getActors();
+    expect(pickedActors.length).toBe(1);
+    expect(pickedActors[0]).toBe(coneActor);
+    expect(picker.getPickedPositions().length).toBe(1);
+    expect(picker.getPickedPositions()[0].every(Number.isFinite)).toBe(true);
+
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
   'vtkPicker.pick3DPoint - non pickable actor is not picked',
   () => {
     const gc = testUtils.createGarbageCollector();
