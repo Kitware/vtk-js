@@ -50,7 +50,7 @@ function processDataArray(
 
       let totalUint8Length = 0;
       const blocks = [];
-      let dataOffset = 0;
+      let dataOffset = dataArray.getData().byteOffset;
       const lastBlockId = nbBlocks - 1;
       for (let blockId = 0; blockId < nbBlocks; ++blockId) {
         const currentBlockUint8Size =
