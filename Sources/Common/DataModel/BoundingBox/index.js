@@ -616,11 +616,14 @@ export function cutWithPlane(bounds, origin, normal) {
     }
   }
 
-  let dir = 2;
+  let dir = 3;
   while (dir--) {
     // in each direction, we test if the vertices of two orthogonal faces
     // are on either side of the plane
+    // Skip an axis the normal has no component along: a flat box lying in the
+    // plane has every corner at distance 0, which passes the test on every axis.
     if (
+      normal[dir] !== 0 &&
       oppositeSign(d[index[dir][0]], d[index[dir][4]]) &&
       oppositeSign(d[index[dir][1]], d[index[dir][5]]) &&
       oppositeSign(d[index[dir][2]], d[index[dir][6]]) &&

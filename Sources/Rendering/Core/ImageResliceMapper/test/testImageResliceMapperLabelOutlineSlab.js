@@ -161,8 +161,11 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     labelActor.setProperty(labelPpty);
     renderer.addActor(labelActor);
 
-    renderer.resetCamera();
-    renderer.getActiveCamera().dolly(1.6);
+    // A fixed camera, so the baseline doesn't depend on how resetCamera frames the slice.
+    const camera = renderer.getActiveCamera();
+    camera.setFocalPoint(23.5, 23.5, 23.5);
+    camera.setPosition(23.5, 23.5, 123.88);
+    camera.setViewUp(0, 1, 0);
     renderer.resetCameraClippingRange();
 
     const promise = glwindow.captureNextImage().then((image) =>
