@@ -92,3 +92,32 @@ it('Test vtkBoundingBox intersectPlane', () => {
   const res3 = vtkBoundingBox.intersectPlane(bounds, origin, normal);
   expect(res3).toBe(1);
 });
+
+it('Test vtkBoundingBox cutWithPlane along each axis', () => {
+  const center = [0.5, 0.5, 0.5];
+  const cases = [
+    { normal: [1, 0, 0], bounds: [0.5, 1, 0, 1, 0, 1] },
+    { normal: [0, -1, 0], bounds: [0, 1, 0, 0.5, 0, 1] },
+    { normal: [0, 0, 1], bounds: [0, 1, 0, 1, 0.5, 1] },
+    { normal: [0, 0, -1], bounds: [0, 1, 0, 1, 0, 0.5] },
+  ];
+  cases.forEach(({ normal, bounds }) => {
+    const bbox = vtkBoundingBox.newInstance({ bounds: [0, 1, 0, 1, 0, 1] });
+    expect(bbox.cutWithPlane(center, normal)).toBe(true);
+    expect(bbox.getBounds()).toEqual(bounds);
+  });
+});
+
+it('Test vtkBoundingBox cutWithPlane keeps a flat box that lies in the plane', () => {
+  const center = [0.5, 0.5, 0.5];
+  const cases = [
+    { normal: [1, 0, 0], bounds: [0.5, 0.5, 0, 1, 0, 1] },
+    { normal: [0, 1, 0], bounds: [0, 1, 0.5, 0.5, 0, 1] },
+    { normal: [0, 0, 1], bounds: [0, 1, 0, 1, 0.5, 0.5] },
+  ];
+  cases.forEach(({ normal, bounds }) => {
+    const bbox = vtkBoundingBox.newInstance({ bounds: [...bounds] });
+    expect(bbox.cutWithPlane(center, normal)).toBe(true);
+    expect(bbox.getBounds()).toEqual(bounds);
+  });
+});

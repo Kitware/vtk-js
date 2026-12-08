@@ -161,8 +161,11 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
 
     slicePlane.setOrigin(bgImage.getCenter());
 
-    renderer.resetCamera();
-    renderer.getActiveCamera().dolly(1.2);
+    // A fixed camera, so the baseline doesn't depend on how resetCamera frames the slice.
+    const camera = renderer.getActiveCamera();
+    camera.setFocalPoint(9, 9, 9);
+    camera.setPosition(9, 9, 64.77);
+    camera.setViewUp(0, 1, 0);
     renderer.resetCameraClippingRange();
 
     const promise = glwindow.captureNextImage().then((image) =>
