@@ -221,6 +221,8 @@ function vtkPicker(publicAPI, model) {
       model.pickedPositions.push(obj.pickedPosition);
       model.actors.push(obj.actor);
     });
+
+    publicAPI.invokePickChange(model.pickedPositions);
   }
 
   // Intersect data with specified ray.
