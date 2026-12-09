@@ -1,12 +1,12 @@
 import { defineConfig } from 'vite';
 import * as path from 'path';
 import * as fs from 'fs';
-import glob from 'glob';
 import nodePolyfills from '@rolldown/plugin-node-polyfills';
 import { createVtkPlugins } from './Utilities/build/plugins.mjs';
 import {
   ignoreSourceFile,
   flattenIndexEntry,
+  globFiles,
   copyEsmAssetsPlugin,
   copyUmdAssetsPlugin,
   generateDtsReferencesPlugin,
@@ -24,7 +24,7 @@ const entryPoints = [
   path.join('Sources', 'macros.js'),
   path.join('Sources', 'vtk.js'),
   path.join('Sources', 'favicon.js'),
-  ...glob.sync('Sources/**/*.js').filter((file) => !ignoreSourceFile(file)),
+  ...globFiles('Sources/**/*.js').filter((file) => !ignoreSourceFile(file)),
 ];
 
 const esmEntries = {};

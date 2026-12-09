@@ -1,6 +1,5 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import glob from 'glob';
 import rewriteImports from './rewrite-imports.js';
 
 export const SOURCE_IGNORE_LIST = [
@@ -26,13 +25,27 @@ export function flattenIndexEntry(name) {
   return match ? `${match[1]}${match[2]}` : name;
 }
 
+/**
+ * Return the files (not directories) matching `pattern` under `cwd`, as
+ * paths relative to `cwd` that use `/` on every platform, so entry names and
+ * the path checks above behave the same on Windows. The locale-aware sort
+ * fixes the entry order, which decides the import order in the built modules.
+ */
+export function globFiles(pattern, { cwd = '.' } = {}) {
+  return fs
+    .globSync(pattern, { cwd })
+    .filter((file) => fs.statSync(path.join(cwd, file)).isFile())
+    .map((file) => file.split(path.sep).join('/'))
+    .sort((a, b) => a.localeCompare(b, 'en'));
+}
+
 function copyDir(src, dest) {
   fs.cpSync(src, dest, { recursive: true });
 }
 
 function copyRootFiles(outputDir, patterns = ['*.txt', '*.md']) {
   patterns.forEach((pattern) => {
-    for (const file of glob.sync(pattern)) {
+    for (const file of globFiles(pattern)) {
       fs.copyFileSync(file, path.join(outputDir, file));
     }
   });
@@ -69,7 +82,7 @@ export function copyEsmAssetsPlugin({ esmOutputDir }) {
   return {
     name: 'vtk-copy-esm-assets',
     closeBundle() {
-      const dtsFiles = glob.sync('Sources/**/*.d.ts');
+      const dtsFiles = globFiles('Sources/**/*.d.ts');
       for (const file of dtsFiles) {
         if (ignoreSourceFile(file)) continue;
 
@@ -173,8 +186,7 @@ export function copyUmdAssetsPlugin({ umdOutputDir, projectRoot }) {
   return {
     name: 'vtk-copy-umd-assets',
     closeBundle() {
-      const sourceFiles = glob
-        .sync('Sources/**/*', { nodir: true })
+      const sourceFiles = globFiles('Sources/**/*')
         .filter((file) => !ignoreSourceFile(file) && !file.endsWith('.md'));
 
       for (const file of sourceFiles) {
@@ -242,7 +254,7 @@ export function generateDtsReferencesPlugin({ esmOutputDir }) {
         '/// <reference path="./interfaces.d.ts" />',
       ];
 
-      const jsFiles = glob.sync('**/*.js', { cwd: esmOutputDir });
+      const jsFiles = globFiles('**/*.js', { cwd: esmOutputDir });
       for (const file of jsFiles) {
         const dtsFile = file.replace(/\.js$/, '.d.ts');
         const dtsPath = path.join(esmOutputDir, dtsFile);
