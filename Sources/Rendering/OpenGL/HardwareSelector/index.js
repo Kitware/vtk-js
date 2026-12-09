@@ -478,6 +478,9 @@ function vtkOpenGLHardwareSelector(publicAPI, model) {
       model._renderer,
       model._openGLRenderer
     );
+    if (!model._openGLRenderer) {
+      return false;
+    }
 
     // todo revisit making selection part of core
     // then we can do this in core
