@@ -83,8 +83,10 @@ export interface vtkImageCPRMapper
 
   /**
    * This flag indicates wether the GPU should use half float or not
-   * When true, will use half float
+   * When true, may use half float even if there is a loss of accuracy
    * When false, may use half float if there is no loss of accuracy (see in Texture: checkUseHalfFloat)
+   * Mappers rendering the same scalars in one render window share one texture,
+   * so use the same value for all of them.
    * Defaults to false.
    * @returns the preferSizeOverAccuracy flag
    */
