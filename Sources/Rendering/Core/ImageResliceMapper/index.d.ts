@@ -17,6 +17,7 @@ export interface IImageResliceMapperInitialValues extends IAbstractImageMapperIn
   slabType?: SlabTypes;
   slicePlane?: vtkPlane;
   slicePolyData?: vtkPolyData;
+  preferSizeOverAccuracy?: boolean;
 }
 
 export interface vtkImageResliceMapper
@@ -31,6 +32,13 @@ export interface vtkImageResliceMapper
    *
    */
   getIsOpaque(): boolean;
+
+  /**
+   * Get whether half-float storage is preferred over accuracy.
+   * Mappers rendering the same scalars in one render window share one texture,
+   * so use the same value for all of them.
+   */
+  getPreferSizeOverAccuracy(): boolean;
 
   /**
    *
@@ -61,6 +69,9 @@ export interface vtkImageResliceMapper
    * Get the custom polydata used to slice the volume with.
    */
   getSlicePolyData(): Nullable<vtkPolyData>;
+
+  /** Set whether half-float storage is preferred over accuracy. */
+  setPreferSizeOverAccuracy(preferSizeOverAccuracy: boolean): boolean;
 
   /**
    *
