@@ -168,9 +168,12 @@ function getCachedInputTexture(model, imageData, index, property) {
   const currentMTime = scalars.getMTime();
   const cachedInfo = model.scalarTextures[index];
   const updatedExtents = property?.getUpdatedExtents?.() ?? [];
+  const preferSizeOverAccuracy =
+    !!model.renderable.getPreferSizeOverAccuracy?.();
   if (
     cachedInfo &&
     cachedInfo.mtime === currentMTime &&
+    cachedInfo.preferSizeOverAccuracy === preferSizeOverAccuracy &&
     !updatedExtents.length
   ) {
     return cachedInfo.texture;
@@ -179,8 +182,6 @@ function getCachedInputTexture(model, imageData, index, property) {
   // Updated extents are valid for one upload. Reuse the current texture and
   // then clear the extents to prevent repeated writes.
   const existingTexture = cachedInfo?.texture;
-  const preferSizeOverAccuracy =
-    !!model.renderable.getPreferSizeOverAccuracy?.();
 
   const texture = model.device
     .getTextureManager()
@@ -196,6 +197,7 @@ function getCachedInputTexture(model, imageData, index, property) {
   model.scalarTextures[index] = {
     texture,
     mtime: currentMTime,
+    preferSizeOverAccuracy,
   };
   return texture;
 }
