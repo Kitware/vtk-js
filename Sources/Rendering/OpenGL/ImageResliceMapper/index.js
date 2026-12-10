@@ -355,6 +355,8 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       const tex =
         model._openGLRenderWindow.getGraphicsResourceForObject(scalars);
       const scalarsHash = getImageDataHash(imageData, scalars);
+      const preferSizeOverAccuracy =
+        model.renderable.getPreferSizeOverAccuracy();
       const reBuildTex =
         !tex?.oglObject?.getHandle() || tex?.hash !== scalarsHash;
 
@@ -380,6 +382,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
           height: dims[1],
           depth: dims[2],
           dataArray: scalars,
+          preferSizeOverAccuracy,
         });
         model._openGLRenderWindow.setGraphicsResourceForObject(
           scalars,
@@ -402,6 +405,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
           height: dims[1],
           depth: dims[2],
           dataArray: scalars,
+          preferSizeOverAccuracy,
           updatedExtents,
         });
       }
