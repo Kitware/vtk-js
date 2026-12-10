@@ -662,13 +662,21 @@ function vtkWebGPUImageCPRMapper(publicAPI, model) {
     mat4.translate(tmpMat4, tmpMat4, [-center[0], -center[1], -center[2]]);
     model.UBO.setArray('BCSCMatrix', tmpMat4);
 
+    // Voxel i of an extent starting at e is the texel centered at
+    // (i - e + 0.5) / n, so [0, 1] covers the voxel cells [e - 0.5, e + n - 0.5]
     const modelToIndex = image.getWorldToIndex();
     const dims = image.getDimensions();
+    const extent = image.getExtent();
     mat4.identity(tmp2Mat4);
     mat4.scale(tmp2Mat4, tmp2Mat4, [
       1.0 / Math.max(dims[0], 1),
       1.0 / Math.max(dims[1], 1),
       1.0 / Math.max(dims[2], 1),
+    ]);
+    mat4.translate(tmp2Mat4, tmp2Mat4, [
+      0.5 - extent[0],
+      0.5 - extent[2],
+      0.5 - extent[4],
     ]);
     mat4.multiply(tmpMat4, tmp2Mat4, modelToIndex);
     model.UBO.setArray('MCTCMatrix', tmpMat4);
