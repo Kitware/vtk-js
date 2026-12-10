@@ -177,7 +177,11 @@ export interface vtkVolumeProperty extends vtkObject {
   /** Get the volume filtering mode as a string. */
   getFilterModeAsString(): string;
 
-  /** Get whether half-float storage is preferred over accuracy. */
+  /**
+   * Get whether half-float storage is preferred over accuracy.
+   * Mappers rendering the same scalars in one render window share one texture,
+   * so use the same value for all of them.
+   */
   getPreferSizeOverAccuracy(): boolean;
 
   /** Get whether normals are computed from opacity. */
