@@ -34,7 +34,10 @@ function parseXML(xmlStr) {
 function extractAppendedData(buffer) {
   // search for appended data tag
   const prefixRegex = /^\s*<AppendedData\s+encoding="raw">\s*_/m;
-  const suffixRegex = /\n\s*<\/AppendedData>/m;
+  // Raw data can end with whitespace bytes, so match the closing tag only
+  // where it ends the file. The whitespace kept before the tag is not read:
+  // arrays are read by their offsets and byte counts.
+  const suffixRegex = /<\/AppendedData>\s*<\/VTKFile>\s*$/;
   return BinaryHelper.extractBinary(buffer, prefixRegex, suffixRegex);
 }
 
