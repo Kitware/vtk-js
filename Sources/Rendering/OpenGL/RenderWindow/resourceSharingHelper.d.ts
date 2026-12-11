@@ -37,10 +37,14 @@ export function getImageDataHash(
  * Pending updated extents of the property are consumed: they patch the shared
  * texture when one exists, otherwise the whole image is uploaded.
  *
+ * Callers sharing the scalars get the most accurate storage any of them needs.
+ * A half float texture is uploaded again at exact storage when a caller does
+ * not prefer size over accuracy and half float would lose precision.
+ *
  * @param options.openGLRenderWindow The render window that owns the shared texture
  * @param options.imageData The image data that contains the scalars
  * @param options.property The property holding pending updated extents
- * @param options.preferSizeOverAccuracy Passed to a full texture upload
+ * @param options.preferSizeOverAccuracy Whether this caller accepts half float storage that loses precision
  */
 export function updateScalarTexture(options: {
   openGLRenderWindow: vtkOpenGLRenderWindow;

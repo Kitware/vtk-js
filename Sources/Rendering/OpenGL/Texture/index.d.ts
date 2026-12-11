@@ -2,6 +2,7 @@ import { Wrap, Filter } from './Constants';
 import vtkOpenGLRenderWindow from '../RenderWindow';
 import { Extent, Nullable } from '../../../types';
 import { VtkDataTypes } from '../../../Common/Core/DataArray/Constants';
+import vtkDataArray from '../../../Common/Core/DataArray';
 import { vtkViewNode } from '../../../Rendering/SceneGraph/ViewNode';
 import { vtkObject, vtkRange } from '../../../interfaces';
 
@@ -648,6 +649,12 @@ export function extend(
 export function newInstance(
   initialValues?: ITextureInitialValues
 ): vtkOpenGLTexture;
+
+/**
+ * Whether every component of the data array lies in [-2048, 2048], where half
+ * float stores every integer exactly.
+ */
+export function isExactInHalfFloat(dataArray: vtkDataArray): boolean;
 
 /**
  * vtkOpenGLTexture static API.
