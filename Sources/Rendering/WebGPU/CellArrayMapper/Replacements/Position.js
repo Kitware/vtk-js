@@ -1,6 +1,6 @@
 import vtkWebGPUShaderCache from 'vtk.js/Sources/Rendering/WebGPU/ShaderCache';
-import vtkWebGPUTypes from 'vtk.js/Sources/Rendering/WebGPU/Types';
 import { getClipPlaneShaderChecks } from 'vtk.js/Sources/Rendering/WebGPU/Helpers/ClippingPlanes';
+import { getDisplacementTCoord } from 'vtk.js/Sources/Rendering/WebGPU/CellArrayMapper/Helpers';
 
 function replaceShaderPosition(publicAPI, model, hash, pipeline, vertexInput) {
   const vDesc = pipeline.getShaderDescription('vertex');
@@ -28,23 +28,14 @@ function replaceShaderPosition(publicAPI, model, hash, pipeline, vertexInput) {
   }
 
   // Displacement mapping: offset vertex along normal before transform
-  const actor = model.WebGPUActor?.getRenderable();
-  const displacementTexture = actor?.getProperty()?.getDisplacementTexture?.();
-  const tcoordBuffer = vertexInput.getBuffer('tcoord');
-  const tcoordComponents = tcoordBuffer
-    ? vtkWebGPUTypes.getNumberOfComponentsFromBufferFormat(
-        tcoordBuffer.getArrayInformation()[0].format
-      )
-    : 0;
-  const hasDisplacement =
-    displacementTexture?.getImageLoaded() &&
-    displacementTexture.getDimensionality?.() === tcoordComponents &&
-    vertexInput.hasAttribute('normalMC') &&
-    !!tcoordBuffer;
+  const displacementTCoord = getDisplacementTCoord(
+    model.textureViews,
+    vertexInput
+  );
 
-  if (hasDisplacement) {
+  if (displacementTCoord) {
     const displacementLines = [
-      '    var dispHeight: f32 = textureSampleLevel(DisplacementTexture, DisplacementTextureSampler, tcoord, 0.0).r;',
+      `    var dispHeight: f32 = textureSampleLevel(DisplacementTexture, DisplacementTextureSampler, ${displacementTCoord}, 0.0).r;`,
       '    var dispNormal: vec4<f32> = normalize(normalMC);',
       '    var displacedBC: vec4<f32> = vec4<f32>(vertexBC.xyz + dispNormal.xyz * dispHeight * mapperUBO.DisplacementFactor, vertexBC.w);',
     ];
@@ -62,7 +53,7 @@ function replaceShaderPosition(publicAPI, model, hash, pipeline, vertexInput) {
   let vertexName = 'vertexBC';
   if (model._hasSkinning) {
     vertexName = 'skinnedVertex';
-  } else if (hasDisplacement) {
+  } else if (displacementTCoord) {
     vertexName = 'displacedBC';
   }
 
