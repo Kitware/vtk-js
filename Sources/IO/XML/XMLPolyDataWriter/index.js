@@ -31,6 +31,12 @@ function vtkXMLPolyDataWriter(publicAPI, model) {
 
     const polyData = parent.ele('PolyData', {});
 
+    publicAPI.processDataSetAttributes(
+      polyData,
+      'FieldData',
+      dataObject.getFieldData()
+    );
+
     const piece = polyData.ele('Piece', {
       NumberOfPoints: dataObject.getPoints().getNumberOfPoints(),
       NumberOfVerts: dataObject.getNumberOfVerts(),
@@ -49,11 +55,6 @@ function vtkXMLPolyDataWriter(publicAPI, model) {
       piece,
       'CellData',
       dataObject.getCellData()
-    );
-    publicAPI.processDataSetAttributes(
-      piece,
-      'FieldData',
-      dataObject.getFieldData()
     );
     publicAPI.processDataArray(piece.ele('Points'), dataObject.getPoints());
 
