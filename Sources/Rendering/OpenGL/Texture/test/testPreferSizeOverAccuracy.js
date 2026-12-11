@@ -3,6 +3,7 @@ import testUtils from 'vtk.js/Sources/Testing/testUtils';
 import { createTrackedRenderView } from 'vtk.js/Sources/Testing/renderTestUtils';
 
 import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
+import { VtkDataTypes } from 'vtk.js/Sources/Common/Core/DataArray/Constants';
 import vtkOpenGLTexture from 'vtk.js/Sources/Rendering/OpenGL/Texture';
 
 // For browsers without EXT_texture_norm16
@@ -145,5 +146,51 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(framebuffer);
     expect(texel[0]).toBe(65504);
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'stores raw float data at full precision in a reused texture',
+  (ctx) => {
+    const { gl, texture } = createTexture(null);
+    // Needed to read the float texel back
+    if (!gl.getExtension('EXT_color_buffer_float')) {
+      ctx.skip();
+    }
+
+    texture.create3DFilterableFromDataArray({
+      width: sideLen,
+      height: sideLen,
+      depth: sideLen,
+      dataArray: createCTArray(),
+      preferSizeOverAccuracy: true,
+    });
+    expect(texture.getOpenGLDataType()).toBe(gl.HALF_FLOAT);
+
+    // Reused as mappers do. 4097 is not representable in half float
+    texture.releaseGraphicsResources();
+    texture.resetFormatAndType();
+    texture.create2DFromRaw({
+      width: 1,
+      height: 1,
+      numComps: 1,
+      dataType: VtkDataTypes.FLOAT,
+      data: new Float32Array([4097]),
+    });
+
+    const framebuffer = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      texture.getHandle(),
+      0
+    );
+    const texel = new Float32Array(4);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, texel);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(framebuffer);
+    expect(texel[0]).toBe(4097);
   }
 );

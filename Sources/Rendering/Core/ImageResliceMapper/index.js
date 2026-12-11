@@ -48,6 +48,7 @@ const defaultValues = (initialValues) => ({
   slabType: SlabTypes.MEAN,
   slicePlane: null,
   slicePolyData: null,
+  preferSizeOverAccuracy: false,
   ...initialValues,
 });
 
@@ -65,6 +66,7 @@ export function extend(publicAPI, model, initialValues = {}) {
     'slabType',
     'slicePlane',
     'slicePolyData',
+    'preferSizeOverAccuracy',
   ]);
   CoincidentTopologyHelper.implementCoincidentTopologyMethods(publicAPI, model);
 
