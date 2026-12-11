@@ -160,3 +160,22 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     gc.releaseResources();
   }
 );
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'leaves the scene without throwing when it never drew',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { renderer, renderWindow } = createTrackedRenderView(gc);
+
+    // Without input the mapper stops before it creates its image texture
+    const actor = gc.registerResource(vtkImageSlice.newInstance());
+    actor.setMapper(gc.registerResource(vtkImageMapper.newInstance()));
+    renderer.addActor(actor);
+    renderWindow.render();
+
+    renderer.removeActor(actor);
+    expect(() => renderWindow.render()).not.toThrow();
+
+    gc.releaseResources();
+  }
+);

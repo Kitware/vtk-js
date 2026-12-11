@@ -57,7 +57,8 @@ function vtkOpenGLImageMapper(publicAPI, model) {
   function unregisterGraphicsResources(renderWindow) {
     // The openGLTexture and the tris helper are not shared
     model.tris.releaseGraphicsResources(renderWindow);
-    model.openGLTexture.releaseGraphicsResources(renderWindow);
+    // The texture is created on the first draw, so a mapper that never drew has none
+    model.openGLTexture?.releaseGraphicsResources(renderWindow);
     // Neither are the default lookup textures used without transfer functions
     [model._defaultColorTexture, model._defaultPwfTexture].forEach((entry) =>
       entry?.oglObject.releaseGraphicsResources(renderWindow)
