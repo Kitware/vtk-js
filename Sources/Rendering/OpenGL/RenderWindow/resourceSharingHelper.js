@@ -1,4 +1,6 @@
-import vtkOpenGLTexture from 'vtk.js/Sources/Rendering/OpenGL/Texture';
+import vtkOpenGLTexture, {
+  isExactInHalfFloat,
+} from 'vtk.js/Sources/Rendering/OpenGL/Texture';
 import supportsNorm16Linear from 'vtk.js/Sources/Rendering/OpenGL/Texture/supportsNorm16Linear';
 
 // See typescript header for documentation
@@ -62,13 +64,21 @@ export function updateScalarTexture({
   const dataType = scalars.getDataType();
   const fitsDataType =
     (scalarTypes.get(cached?.oglObject) ?? dataType) === dataType;
-  const patch = hasTexture && fitsDataType && updatedExtents.length > 0;
+  const isHalfFloat = hasTexture && cached.oglObject.useHalfFloat();
+  // Mappers sharing the scalars get the most accurate storage any of them
+  // needs: a half float texture is replaced by exact storage when a caller
+  // needs it, and exact storage stays exact for callers that accept less.
+  const isTooCoarse =
+    isHalfFloat && !preferSizeOverAccuracy && !isExactInHalfFloat(scalars);
+  const isReusable = hasTexture && !isTooCoarse;
+  const patch = isReusable && fitsDataType && updatedExtents.length > 0;
   const texture =
-    patch || (hasTexture && cached.hash === hash)
+    patch || (isReusable && cached.hash === hash)
       ? cached.oglObject
       : createScalarTexture(openGLRenderWindow, {
           ...upload,
-          preferSizeOverAccuracy,
+          preferSizeOverAccuracy:
+            preferSizeOverAccuracy && (!hasTexture || isHalfFloat),
         });
   if (patch) {
     texture.create3DFilterableFromDataArray({

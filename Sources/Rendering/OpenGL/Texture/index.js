@@ -26,6 +26,15 @@ const LINEAR_FILTERS = [
 
 let hasWarnedNearestFallback = false;
 
+// Half float stores every integer in [-2048, 2048] exactly
+export function isExactInHalfFloat(dataArray) {
+  // Drop the magnitude range getRanges appends for multi-component arrays
+  return dataArray
+    .getRanges()
+    .slice(0, dataArray.getNumberOfComponents())
+    .every(({ min, max }) => min >= -2048 && max <= 2048);
+}
+
 // ----------------------------------------------------------------------------
 // vtkOpenGLTexture methods
 // ----------------------------------------------------------------------------
@@ -1445,22 +1454,8 @@ function vtkOpenGLTexture(publicAPI, model) {
     return { scale, offset };
   }
 
-  // HalfFloat only represents numbers between [-2048, 2048] exactly accurate,
-  // for numbers outside of this range there is a precision limitation
-  function hasExactHalfFloat(offset, scale) {
-    // Per Component
-    for (let c = 0; c < offset.length; c++) {
-      const min = offset[c];
-      const max = scale[c] + min;
-
-      if (min < -2048 || min > 2048 || max < -2048 || max > 2048) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  function setCanUseHalfFloat(dataType, offset, scale, preferSizeOverAccuracy) {
+  function setCanUseHalfFloat(dataArray, preferSizeOverAccuracy) {
+    const dataType = dataArray.getDataType();
     publicAPI.getOpenGLDataType(dataType);
 
     // Don't consider halfFloat and convert back to Float when the range of data does not generate an accurate halfFloat
@@ -1468,7 +1463,7 @@ function vtkOpenGLTexture(publicAPI, model) {
     // preferSizeOverAccuracy gives up precision, not range: values beyond the
     // half float range would all clamp to the same value.
     const isExactHalfFloat =
-      hasExactHalfFloat(offset, scale) ||
+      isExactInHalfFloat(dataArray) ||
       (preferSizeOverAccuracy && !model._overflowsHalfFloat);
 
     // Without OES_texture_float_linear, half float is the only float format
@@ -1523,12 +1518,7 @@ function vtkOpenGLTexture(publicAPI, model) {
       );
 
     if (!keepDataType) {
-      setCanUseHalfFloat(
-        dataType,
-        scaleOffsets.offset,
-        scaleOffsets.scale,
-        preferSizeOverAccuracy
-      );
+      setCanUseHalfFloat(dataArray, preferSizeOverAccuracy);
 
       // since our default is to use half float, in case that we can't use it
       // we need to use another type
