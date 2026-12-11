@@ -1,13 +1,18 @@
 import { it, expect } from 'vitest';
 import macro from 'vtk.js/Sources/macros';
 import testUtils from 'vtk.js/Sources/Testing/testUtils';
-import { createTrackedRenderView } from 'vtk.js/Sources/Testing/renderTestUtils';
+import {
+  createTrackedRenderView,
+  expectSameImageAfterRelease,
+} from 'vtk.js/Sources/Testing/renderTestUtils';
 
+import vtkColorTransferFunction from 'vtk.js/Sources/Rendering/Core/ColorTransferFunction';
 import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
 import vtkImageCPRMapper from 'vtk.js/Sources/Rendering/Core/ImageCPRMapper';
 import vtkImageData from 'vtk.js/Sources/Common/DataModel/ImageData';
 import vtkImageSlice from 'vtk.js/Sources/Rendering/Core/ImageSlice';
 import vtkOpenGLImageCPRMapper from 'vtk.js/Sources/Rendering/OpenGL/ImageCPRMapper';
+import vtkPiecewiseFunction from 'vtk.js/Sources/Common/DataModel/PiecewiseFunction';
 import vtkPolyData from 'vtk.js/Sources/Common/DataModel/PolyData';
 import { registerOverride } from 'vtk.js/Sources/Rendering/OpenGL/ViewNodeFactory';
 
@@ -159,4 +164,142 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
 
     gc.releaseResources();
   }
+);
+
+const size = 8;
+
+function createCenterline() {
+  const center = size / 2;
+  const centerline = vtkPolyData.newInstance();
+  centerline
+    .getPoints()
+    .setData(Float32Array.of(center, center, 0.5, center, center, size - 1.5));
+  centerline.getLines().setData(Uint16Array.of(2, 0, 1));
+  return centerline;
+}
+
+function createTransferFunctions(gc) {
+  const colorTransferFunction = gc.registerResource(
+    vtkColorTransferFunction.newInstance()
+  );
+  colorTransferFunction.addRGBPoint(0, 0, 0, 1);
+  colorTransferFunction.addRGBPoint(255, 1, 0.5, 0);
+  const piecewiseFunction = gc.registerResource(
+    vtkPiecewiseFunction.newInstance()
+  );
+  // Overlapping opaque slices must produce the same image as one slice.
+  piecewiseFunction.addPoint(0, 1);
+  piecewiseFunction.addPoint(255, 1);
+  return { colorTransferFunction, piecewiseFunction };
+}
+
+function createCPRSlice(
+  gc,
+  {
+    imageData = testUtils.createImage([size, size, size], [1, 1, 1]),
+    colorTransferFunction,
+    piecewiseFunction,
+  } = {}
+) {
+  const mapper = gc.registerResource(
+    vtkImageCPRMapper.newInstance({ useUniformOrientation: true })
+  );
+  mapper.setImageData(imageData);
+  mapper.setCenterlineData(createCenterline());
+  mapper.setWidth(size);
+  const slice = gc.registerResource(vtkImageSlice.newInstance());
+  slice.setMapper(mapper);
+  slice.getProperty().setRGBTransferFunction(colorTransferFunction);
+  slice.getProperty().setPiecewiseFunction(piecewiseFunction);
+  return slice;
+}
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'releases GPU resources when the slice is removed',
+  ({ onTestFinished }) => {
+    const gc = testUtils.createGarbageCollector();
+    onTestFinished(() => gc.releaseResources());
+    const { tracker, renderer, renderWindow, emptySceneObjects } =
+      createTrackedRenderView(gc);
+
+    const slice = createCPRSlice(gc, createTransferFunctions(gc));
+    renderer.addActor(slice);
+    renderer.resetCamera();
+    renderWindow.render();
+    expect(tracker.count()).toBeGreaterThan(emptySceneObjects);
+
+    renderer.removeActor(slice);
+    renderWindow.render();
+    expect(tracker.count()).toBe(emptySceneObjects);
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'releases lookup textures when transfer functions are removed',
+  ({ onTestFinished }) => {
+    const gc = testUtils.createGarbageCollector();
+    onTestFinished(() => gc.releaseResources());
+    const { tracker, renderer, renderWindow } = createTrackedRenderView(gc);
+
+    const slice = createCPRSlice(gc, createTransferFunctions(gc));
+    renderer.addActor(slice);
+    renderer.resetCamera();
+    renderWindow.render();
+    const sliceObjects = tracker.count();
+
+    slice.getProperty().setRGBTransferFunction(null);
+    slice.getProperty().setPiecewiseFunction(null);
+    renderWindow.render();
+    expect(tracker.count()).toBe(sliceObjects);
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'retains shared image textures when a slice is removed',
+  ({ onTestFinished }) => {
+    const gc = testUtils.createGarbageCollector();
+    onTestFinished(() => gc.releaseResources());
+    const { renderer, renderWindow } = createTrackedRenderView(gc);
+
+    const imageData = testUtils.createImage([size, size, size], [1, 1, 1]);
+    const first = createCPRSlice(gc, { imageData });
+    const second = createCPRSlice(gc, { imageData });
+    renderer.addActor(first);
+    renderer.addActor(second);
+    renderer.resetCamera();
+    renderWindow.render();
+
+    renderer.removeActor(first);
+    const createdObjects = testUtils.trackWebGLObjects();
+    renderWindow.render();
+    expect(createdObjects.count()).toBe(0);
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'renders shared lookup textures after a slice is removed',
+  async ({ onTestFinished }) => {
+    const gc = testUtils.createGarbageCollector();
+    onTestFinished(() => gc.releaseResources());
+    const { renderer, renderWindow, view } = createTrackedRenderView(gc);
+
+    const transferFunctions = createTransferFunctions(gc);
+    const first = createCPRSlice(gc, transferFunctions);
+    const second = createCPRSlice(gc, transferFunctions);
+    renderer.addActor(first);
+    renderer.addActor(second);
+    renderer.resetCamera();
+    const bothSlices = view.captureNextImage();
+    renderWindow.render();
+
+    renderer.removeActor(first);
+    const secondSlice = view.captureNextImage();
+    renderWindow.render();
+    expect(await secondSlice).toBe(await bothSlices);
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'renders the same image after releasing resources',
+  () => expectSameImageAfterRelease(createCPRSlice)
 );
