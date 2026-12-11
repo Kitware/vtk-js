@@ -1,18 +1,12 @@
 import { it, expect } from 'vitest';
 
-import testUtils from 'vtk.js/Sources/Testing/testUtils';
+import testUtils, { centerPixel } from 'vtk.js/Sources/Testing/testUtils';
 import vtkActor from 'vtk.js/Sources/Rendering/Core/Actor';
 import vtkMapper from 'vtk.js/Sources/Rendering/Core/Mapper';
 import vtkPlaneSource from 'vtk.js/Sources/Filters/Sources/PlaneSource';
 import vtkRenderer from 'vtk.js/Sources/Rendering/Core/Renderer';
 import vtkRenderWindow from 'vtk.js/Sources/Rendering/Core/RenderWindow';
 import 'vtk.js/Sources/Rendering/Misc/RenderingAPIs';
-
-async function centerPixel(dataURL) {
-  const { data, width, height } = await testUtils.getImageDataFromURI(dataURL);
-  const i = 4 * (Math.floor(height / 2) * width + Math.floor(width / 2));
-  return Array.from(data.slice(i, i + 3));
-}
 
 function createQuadActor(gc, polyData, color) {
   const mapper = gc.registerResource(vtkMapper.newInstance());
@@ -61,9 +55,9 @@ it.skipIf(!__VTK_TEST_WEBGPU__)(
       const firstCapture = view.captureNextImage();
       renderWindow.render();
       expect(
-        await centerPixel(await firstCapture),
+        centerPixel(await testUtils.getImageDataFromURI(await firstCapture)),
         'blue was added last'
-      ).toEqual([0, 0, 255]);
+      ).toEqual([0, 0, 255, 255]);
 
       // No render in between, so red keeps its existing view node.
       renderer.removeActor(red);
@@ -71,9 +65,9 @@ it.skipIf(!__VTK_TEST_WEBGPU__)(
       const secondCapture = view.captureNextImage();
       renderWindow.render();
       expect(
-        await centerPixel(await secondCapture),
+        centerPixel(await testUtils.getImageDataFromURI(await secondCapture)),
         'red was re-added last'
-      ).toEqual([255, 0, 0]);
+      ).toEqual([255, 0, 0, 255]);
     } finally {
       gc.releaseResources();
     }

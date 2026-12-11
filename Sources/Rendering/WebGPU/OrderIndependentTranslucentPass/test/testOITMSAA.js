@@ -1,5 +1,8 @@
 import { it, expect } from 'vitest';
-import testUtils from 'vtk.js/Sources/Testing/testUtils';
+import testUtils, {
+  centerPixel,
+  pixelAt,
+} from 'vtk.js/Sources/Testing/testUtils';
 
 import 'vtk.js/Sources/Rendering/Misc/RenderingAPIs';
 import vtkActor from 'vtk.js/Sources/Rendering/Core/Actor';
@@ -75,11 +78,6 @@ function renderAndCapture(apiView, renderWindow) {
   return promise;
 }
 
-function pixelAt(imageData, x, y) {
-  const offset = (y * imageData.width + x) * 4;
-  return Array.from(imageData.data.slice(offset, offset + 4));
-}
-
 function channelDistance(a, b) {
   return Math.max(
     Math.abs(a[0] - b[0]),
@@ -153,7 +151,7 @@ it.skipIf(!__VTK_TEST_WEBGPU__)(
       // invalidates the whole command buffer, so nothing reaches the canvas
       // and the capture comes back fully transparent.
       const imageData = await testUtils.getImageDataFromURI(image);
-      const center = pixelAt(imageData, SIZE / 2, SIZE / 2);
+      const center = centerPixel(imageData);
       expect(center[3], `the frame was rendered (got ${center})`).toBe(255);
 
       // A broken resolve would leave the compositing quad sampling empty
