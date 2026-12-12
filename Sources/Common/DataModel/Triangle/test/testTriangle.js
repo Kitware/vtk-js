@@ -101,6 +101,16 @@ it('Test vtkTriangle intersectWithLine', () => {
   intersection = triangle.intersectWithLine(p1, p2, tol, x, pcoords);
   expect(intersection.intersect).toBe(noIntersection);
 
+  // The plane is hit before p1 or after p2, not between them
+  p1 = [0.2, 0.2, 1];
+  p2 = [0.2, 0.2, 2];
+  intersection = triangle.intersectWithLine(p1, p2, tol, x, pcoords);
+  expect(intersection.intersect).toBe(noIntersection);
+  expect(intersection.t).toBe(-1);
+  intersection = triangle.intersectWithLine(p2, p1, tol, x, pcoords);
+  expect(intersection.intersect).toBe(noIntersection);
+  expect(intersection.t).toBe(2);
+
   // Parallel to v2,v3
   p1 = [2, 0, 0];
   p2 = [2, 1, 0];
