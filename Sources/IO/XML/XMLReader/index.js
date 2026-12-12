@@ -288,15 +288,7 @@ function processDataArray(
         values = integer64to32(values);
       }
     } else {
-      values = new TYPED_ARRAY[dataType](
-        uint8.buffer,
-        TYPED_ARRAY_BYTES[headerType]
-      );
-
-      // Handle (u)int64 hoping no overflow...
-      if (dataType.indexOf('Int64') !== -1) {
-        values = integer64to32(values);
-      }
+      values = readLengthPrefixedData(uint8, dataType, headerType);
     }
   } else if (format === 'appended') {
     const offset = Number(dataArrayElem.getAttribute('offset'));
