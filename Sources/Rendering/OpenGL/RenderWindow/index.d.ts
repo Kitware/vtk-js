@@ -281,9 +281,7 @@ export interface vtkOpenGLRenderWindow extends vtkViewNode {
    *
    * @param {WebGLContextAttributes} options
    */
-  get3DContext(
-    options?: WebGLContextAttributes
-  ): Nullable<WebGL2RenderingContext>;
+  get3DContext(options?: WebGLContextAttributes): WebGL2RenderingContext;
 
   /**
    *
