@@ -355,18 +355,24 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       const tex =
         model._openGLRenderWindow.getGraphicsResourceForObject(scalars);
       const scalarsHash = getImageDataHash(imageData, scalars);
-      const reBuildTex =
-        !tex?.oglObject?.getHandle() || tex?.hash !== scalarsHash;
-
       const actorProperty = actorProperties[inputIndex];
       const updatedExtents = actorProperty?.getUpdatedExtents() ?? [];
-      const hasUpdatedExtents = !!updatedExtents.length;
+      const dims = imageData.getDimensions();
+      const texture = tex?.oglObject;
+      const info = texture?.getVolumeInfo();
+      const canReuse =
+        texture?.getHandle() &&
+        info?.width === dims[0] &&
+        info.height === dims[1] &&
+        info.depth === dims[2] &&
+        texture.getComponents() === scalars.getNumberOfComponents();
 
-      if (reBuildTex && !hasUpdatedExtents) {
+      // The first render (including after context loss) needs a complete
+      // texture, even when a producer has queued a partial update.
+      if (!canReuse || (!updatedExtents.length && tex.hash !== scalarsHash)) {
         const newScalarTexture = vtkOpenGLTexture.newInstance();
         newScalarTexture.setOpenGLRenderWindow(model._openGLRenderWindow);
         // Build the textures
-        const dims = imageData.getDimensions();
         // Use norm16 for scalar texture if the extension is available
         // and linear filtering works (filter is set at render time)
         newScalarTexture.setOglNorm16Ext(
@@ -388,22 +394,25 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
         );
         model.scalarTextures[component] = newScalarTexture;
       } else {
-        model.scalarTextures[component] = tex.oglObject;
+        model.scalarTextures[component] = texture;
+        if (updatedExtents.length) {
+          const updated = texture.create3DFilterableFromDataArray({
+            width: dims[0],
+            height: dims[1],
+            depth: dims[2],
+            dataArray: scalars,
+            updatedExtents,
+          });
+          if (updated) {
+            // The registered texture was updated in place. A later slice
+            // change must not recreate it from the entire scalar array.
+            tex.hash = scalarsHash;
+          }
+        }
       }
 
-      if (hasUpdatedExtents) {
-        // If hasUpdatedExtents, then the texture is partially updated.
-        // clear the array to acknowledge the update.
+      if (updatedExtents.length) {
         actorProperty.setUpdatedExtents([]);
-
-        const dims = imageData.getDimensions();
-        model.scalarTextures[component].create3DFilterableFromDataArray({
-          width: dims[0],
-          height: dims[1],
-          depth: dims[2],
-          dataArray: scalars,
-          updatedExtents,
-        });
       }
 
       replaceGraphicsResource(
