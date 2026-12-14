@@ -14,8 +14,17 @@ import supportsNorm16Linear from './supportsNorm16Linear';
 const { Wrap, Filter } = Constants;
 const { VtkDataTypes } = vtkDataArray;
 const { vtkDebugMacro, vtkErrorMacro, vtkWarningMacro, requiredParam } = macro;
-const { toHalf } = HalfFloat;
-const MAX_FINITE_HALF_FLOAT = 65504;
+const { toHalf, needsHalfFloatClamp, MAX_FINITE_HALF_FLOAT } = HalfFloat;
+
+// Filters that read more than one texel
+const LINEAR_FILTERS = [
+  Filter.LINEAR,
+  Filter.NEAREST_MIPMAP_LINEAR,
+  Filter.LINEAR_MIPMAP_NEAREST,
+  Filter.LINEAR_MIPMAP_LINEAR,
+];
+
+let hasWarnedNearestFallback = false;
 
 // ----------------------------------------------------------------------------
 // vtkOpenGLTexture methods
@@ -192,6 +201,64 @@ function vtkOpenGLTexture(publicAPI, model) {
     }
   };
 
+  const isFilteredLinearly = () =>
+    LINEAR_FILTERS.includes(model.minificationFilter) ||
+    LINEAR_FILTERS.includes(model.magnificationFilter);
+
+  const supportsFloatLinear = () =>
+    !!model.context.getExtension('OES_texture_float_linear');
+
+  // A format the context cannot filter makes a linearly filtered texture
+  // incomplete, and an incomplete texture samples as zero.
+  const canFilterLinearly = () => {
+    const gl = model.context;
+    if (
+      [gl.R32F, gl.RG32F, gl.RGB32F, gl.RGBA32F].includes(model.internalFormat)
+    ) {
+      return supportsFloatLinear();
+    }
+    const norm16 = model.oglNorm16Ext;
+    if (
+      norm16 &&
+      [
+        norm16.R16_EXT,
+        norm16.RG16_EXT,
+        norm16.RGB16_EXT,
+        norm16.RGBA16_EXT,
+        norm16.R16_SNORM_EXT,
+        norm16.RG16_SNORM_EXT,
+        norm16.RGB16_SNORM_EXT,
+        norm16.RGBA16_SNORM_EXT,
+      ].includes(model.internalFormat)
+    ) {
+      return supportsNorm16Linear();
+    }
+    return true;
+  };
+
+  // A format the context cannot filter cannot be mipmapped either
+  const generateMipmapIfFilterable = () => {
+    if (model.generateMipmap && canFilterLinearly()) {
+      model.context.generateMipmap(model.target);
+    }
+  };
+
+  // Blocky rather than blank: falls back to nearest sampling for a format the
+  // context cannot filter. Such a format gets no mipmaps either, so mipmap
+  // filters fall back to nearest too.
+  const getSampledFilterMode = (filter) => {
+    if (filter === Filter.NEAREST || canFilterLinearly()) {
+      return publicAPI.getOpenGLFilterMode(filter);
+    }
+    if (LINEAR_FILTERS.includes(filter) && !hasWarnedNearestFallback) {
+      hasWarnedNearestFallback = true;
+      vtkWarningMacro(
+        'This device cannot filter the texture format in use, so the texture is sampled with nearest filtering instead.'
+      );
+    }
+    return publicAPI.getOpenGLFilterMode(Filter.NEAREST);
+  };
+
   const getNorm16Ext = () => {
     if (
       (model.minificationFilter === Filter.LINEAR ||
@@ -237,12 +304,12 @@ function vtkOpenGLTexture(publicAPI, model) {
         model.context.texParameteri(
           model.target,
           model.context.TEXTURE_MIN_FILTER,
-          publicAPI.getOpenGLFilterMode(model.minificationFilter)
+          getSampledFilterMode(model.minificationFilter)
         );
         model.context.texParameteri(
           model.target,
           model.context.TEXTURE_MAG_FILTER,
-          publicAPI.getOpenGLFilterMode(model.magnificationFilter)
+          getSampledFilterMode(model.magnificationFilter)
         );
 
         model.context.texParameteri(
@@ -370,13 +437,13 @@ function vtkOpenGLTexture(publicAPI, model) {
     model.context.texParameteri(
       model.target,
       model.context.TEXTURE_MIN_FILTER,
-      publicAPI.getOpenGLFilterMode(model.minificationFilter)
+      getSampledFilterMode(model.minificationFilter)
     );
 
     model.context.texParameteri(
       model.target,
       model.context.TEXTURE_MAG_FILTER,
-      publicAPI.getOpenGLFilterMode(model.magnificationFilter)
+      getSampledFilterMode(model.magnificationFilter)
     );
 
     model.context.texParameteri(
@@ -408,20 +475,6 @@ function vtkOpenGLTexture(publicAPI, model) {
     if (!model.internalFormat) {
       vtkDebugMacro(
         `Unable to find suitable internal format for T=${vtktype} NC= ${numComps}`
-      );
-    }
-
-    if (
-      [
-        model.context.R32F,
-        model.context.RG32F,
-        model.context.RGB32F,
-        model.context.RGBA32F,
-      ].includes(model.internalFormat) &&
-      !model.context.getExtension('OES_texture_float_linear')
-    ) {
-      vtkWarningMacro(
-        'Failed to load OES_texture_float_linear. Texture filtering is not available for *32F internal formats.'
       );
     }
 
@@ -492,6 +545,7 @@ function vtkOpenGLTexture(publicAPI, model) {
     model.format = 0;
     model.internalFormat = 0;
     model._forceInternalFormat = false;
+    model._overflowsHalfFloat = false;
     model.openGLDataType = 0;
     model.canUseHalfFloat = false;
   };
@@ -804,6 +858,38 @@ function vtkOpenGLTexture(publicAPI, model) {
       }
     }
 
+    // Float data in half float storage is converted by the driver, which may
+    // turn finite values beyond the half float range into infinity (NaN when
+    // filtered), so those are clamped first.
+    if (
+      model._overflowsHalfFloat &&
+      model.openGLDataType === model.context.FLOAT &&
+      publicAPI.useHalfFloat()
+    ) {
+      // pixData already holds copies; the caller's arrays are copied first
+      const copies = pixData.length
+        ? pixData
+        : data.map((array) => {
+            if (!array) {
+              return null;
+            }
+            return onlyUpdateExtents
+              ? readExtents(array, imageExtents, Float32Array)
+              : array.slice(0, pixCount);
+          });
+      copies.forEach((values) => {
+        if (!values) {
+          return;
+        }
+        for (let i = 0; i < values.length; i++) {
+          if (needsHalfFloatClamp(values[i])) {
+            values[i] = Math.sign(values[i]) * MAX_FINITE_HALF_FLOAT;
+          }
+        }
+      });
+      return copies;
+    }
+
     // The output has to be filled
     if (pixData.length === 0) {
       for (let i = 0; i < data.length; i++) {
@@ -915,9 +1001,7 @@ function vtkOpenGLTexture(publicAPI, model) {
       );
     }
 
-    if (model.generateMipmap) {
-      model.context.generateMipmap(model.target);
-    }
+    generateMipmapIfFilterable();
 
     // always reset the flip
     if (flip) {
@@ -1138,9 +1222,7 @@ function vtkOpenGLTexture(publicAPI, model) {
         data
       );
     }
-    if (model.generateMipmap) {
-      model.context.generateMipmap(model.target);
-    }
+    generateMipmapIfFilterable();
 
     model.allocatedGPUMemoryInBytes =
       model.width *
@@ -1258,9 +1340,7 @@ function vtkOpenGLTexture(publicAPI, model) {
       );
     }
 
-    if (model.generateMipmap) {
-      model.context.generateMipmap(model.target);
-    }
+    generateMipmapIfFilterable();
 
     model.allocatedGPUMemoryInBytes =
       model.width *
@@ -1336,9 +1416,7 @@ function vtkOpenGLTexture(publicAPI, model) {
       );
     }
 
-    if (model.generateMipmap) {
-      model.context.generateMipmap(model.target);
-    }
+    generateMipmapIfFilterable();
 
     model.allocatedGPUMemoryInBytes =
       model.width *
@@ -1386,26 +1464,33 @@ function vtkOpenGLTexture(publicAPI, model) {
 
     // Don't consider halfFloat and convert back to Float when the range of data does not generate an accurate halfFloat
     // AND it is not preferable to have a smaller texture than an exact texture.
+    // preferSizeOverAccuracy gives up precision, not range: values beyond the
+    // half float range would all clamp to the same value.
     const isExactHalfFloat =
-      hasExactHalfFloat(offset, scale) || preferSizeOverAccuracy;
+      hasExactHalfFloat(offset, scale) ||
+      (preferSizeOverAccuracy && !model._overflowsHalfFloat);
 
-    // If OES_texture_float_linear is not available, and using a half float would still be exact, force half floats.
-    const forceHalfFloat =
-      model.openGLDataType === model.context.FLOAT &&
-      model.context.getExtension('OES_texture_float_linear') === null &&
-      isExactHalfFloat;
+    // Without OES_texture_float_linear, half float is the only float format
+    // that filters. It is used when exact, and also when the texture is
+    // filtered linearly, since float32 would then sample as zero.
+    const cannotFilterFloat32 =
+      model.openGLDataType === model.context.FLOAT && !supportsFloatLinear();
+    // Values beyond the half float range would all clamp to the same value,
+    // so they stay float32 and are sampled with nearest filtering instead.
+    const needsFilterableFloat =
+      cannotFilterFloat32 && isFilteredLinearly() && !model._overflowsHalfFloat;
     // Half float over float for 16 bit data, norm16 kept when usable (exact)
     const preferHalfFloat =
       preferSizeOverAccuracy &&
       !getNorm16Ext() &&
       (dataType === VtkDataTypes.SHORT ||
         dataType === VtkDataTypes.UNSIGNED_SHORT);
-    const useHalfFloat =
-      forceHalfFloat ||
-      preferHalfFloat ||
-      model.openGLDataType === model.context.HALF_FLOAT;
 
-    model.canUseHalfFloat = useHalfFloat && isExactHalfFloat;
+    model.canUseHalfFloat =
+      (isExactHalfFloat || needsFilterableFloat) &&
+      (cannotFilterFloat32 ||
+        preferHalfFloat ||
+        model.openGLDataType === model.context.HALF_FLOAT);
   }
 
   function processDataArray(
@@ -1428,6 +1513,13 @@ function vtkOpenGLTexture(publicAPI, model) {
     }
 
     const scaleOffsets = computeScaleOffsets(minArray, maxArray, numComps);
+    // Uint16 beyond 65504 clamps by less than the half float spacing there
+    // (32), so it counts as in range
+    model._overflowsHalfFloat =
+      dataType !== VtkDataTypes.UNSIGNED_SHORT &&
+      [...minArray, ...maxArray].some(
+        (value) => Math.abs(value) > MAX_FINITE_HALF_FLOAT
+      );
 
     if (!keepDataType) {
       setCanUseHalfFloat(
@@ -1695,9 +1787,7 @@ function vtkOpenGLTexture(publicAPI, model) {
       }
     }
 
-    if (model.generateMipmap) {
-      model.context.generateMipmap(model.target);
-    }
+    generateMipmapIfFilterable();
 
     model.allocatedGPUMemoryInBytes =
       model.width *
