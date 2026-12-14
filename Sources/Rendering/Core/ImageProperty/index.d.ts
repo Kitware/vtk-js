@@ -20,6 +20,7 @@ export interface IImagePropertyInitialValues {
   componentData?: IComponentData[];
   useLookupTableScalarRange?: boolean;
   useLabelOutline?: boolean;
+  labelOutlineSmoothing?: number;
   labelOutlineThickness?: number | number[];
   labelOutlineOpacity?: number | number[];
 }
@@ -105,6 +106,18 @@ export interface vtkImageProperty extends vtkObject {
    * Check if label outline rendering.
    */
   getUseLabelOutline(): boolean;
+
+  /**
+   * Smooth the displayed boundary and fill of a single-component labelmap.
+   * Requires useLabelOutline and nearest interpolation. Supported by WebGL
+   * ImageMapper and orthogonal ImageResliceMapper slices. Oblique and curved
+   * slices, slabs, and WebGPU retain the standard outline. The source label
+   * values are unchanged.
+   * @param strength Smoothing strength clamped to [0, 1]. Defaults to 0 (off).
+   */
+  setLabelOutlineSmoothing(strength: number): boolean;
+  /** Get the current label outline smoothing strength. */
+  getLabelOutlineSmoothing(): number;
 
   /**
    * Set opacity of the label outline.

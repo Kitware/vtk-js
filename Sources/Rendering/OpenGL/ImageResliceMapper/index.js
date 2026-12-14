@@ -39,6 +39,8 @@ import {
   getImageDataHash,
 } from 'vtk.js/Sources/Rendering/OpenGL/RenderWindow/resourceSharingHelper';
 
+import vtkLabelBoundary from 'vtk.js/Sources/Rendering/OpenGL/glsl/vtkLabelBoundary.glsl';
+import smoothLabelOutline from './smoothLabelOutline.glsl';
 import vtkImageResliceMapperVS from 'vtk.js/Sources/Rendering/OpenGL/glsl/vtkImageResliceMapperVS.glsl';
 import vtkImageResliceMapperFS from 'vtk.js/Sources/Rendering/OpenGL/glsl/vtkImageResliceMapperFS.glsl';
 
@@ -1014,6 +1016,12 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       program.setUniformf('labelOutlineTextureWidth', textureWidth);
       program.setUniformf('numLabelmaps', model.labelOutlineProperties.length);
 
+      for (const { property, arrayIndex } of model.labelOutlineProperties) {
+        const name = `labelOutlineSmoothing${arrayIndex}`;
+        if (program.isUniformUsed(name)) {
+          program.setUniformf(name, property.getLabelOutlineSmoothing());
+        }
+      }
       // Labels are read back at their value, whatever the texture's storage
       for (let i = 0; i < model.scalarTextures.length; i++) {
         const volInfo = model.scalarTextures[i].getVolumeInfo();
@@ -1065,6 +1073,28 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
     }
   };
 
+  // Specialize only when a label input switches paths. Moving the
+  // smoothing slider within the positive range only updates its uniform.
+  function getSmoothLabelInputMask() {
+    if (
+      model.renderable.getSlabThickness() > 0 ||
+      model.renderable.getSlicePolyData()
+    ) {
+      return 0;
+    }
+    let mask = 0;
+    for (const { property, arrayIndex } of model.labelOutlineProperties) {
+      if (
+        property.getLabelOutlineSmoothing() > 0 &&
+        model.scalarTextures[arrayIndex].getComponents() === 1 &&
+        property.getInterpolationType() === InterpolationType.NEAREST
+      ) {
+        mask |= 1 << arrayIndex;
+      }
+    }
+    return mask;
+  }
+
   publicAPI.getNeedToRebuildShaders = (cellBO, ren, actor) => {
     // has something changed that would require us to recreate the shader?
     // candidates are
@@ -1077,6 +1107,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
     );
     const iComp = firstActorProperty.getIndependentComponents();
     const useLabelOutline = model.labelOutlineProperties.length > 0;
+    const smoothInputs = getSmoothLabelInputMask();
     const slabTh = model.renderable.getSlabThickness();
     const slabType = model.renderable.getSlabType();
     const slabTrap = model.renderable.getSlabTrapezoidIntegration();
@@ -1103,6 +1134,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       cellBO.getProgram()?.getHandle() === 0 ||
       model.lastIndependentComponents !== iComp ||
       model.lastUseLabelOutline !== useLabelOutline ||
+      model.lastSmoothInputs !== smoothInputs ||
       model.lastNumValidInputs !== numValidInputs ||
       model.lastSlabThickness !== slabTh ||
       model.lastSlabType !== slabType ||
@@ -1114,6 +1146,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
         model.multiTexturePerVolumeEnabled;
       model.lastIndependentComponents = iComp;
       model.lastUseLabelOutline = useLabelOutline;
+      model.lastSmoothInputs = smoothInputs;
       model.lastNumValidInputs = numValidInputs;
       model.lastSlabThickness = slabTh;
       model.lastSlabType = slabType;
@@ -1153,11 +1186,28 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
     publicAPI.replaceShaderCoincidentOffset(shaders, ren, actor);
   };
 
+  // A standalone slice needs straight alpha. Multi-input blending uses
+  // premultiplied color so the shader can cover the background directly.
+  function smoothLabelCall(i, row, independent) {
+    const tc = independent ? `labelTexCoord${i}` : 'fragTexCoord';
+    const weighting = independent ? `height${i}, mix${i}` : '0.5, 1.0';
+    const target = independent ? 'convergentColor' : 'ink';
+    return `compositeSmoothLabel(volumeTexture[${i}], ${tc},
+          labelDx${i}, labelDy${i}, texelSize${i}, labelOutlineSmoothing${i},
+          (float(${row}) + 0.5) / numLabelmaps,
+          vec4(labelScale${i}, labelOffset${i}, ${weighting}),
+          vec4(cscale${i}, cshift${i}, pwfscale${i}, pwfshift${i}), ${target})`;
+  }
+
   // Helper to generate shader code for compositing multiple inputs
   // Some inputs may be labelmaps (with outline), others may be background images
   // labelmapInputs: array of input indices that are labelmaps (e.g., [0, 2])
   // totalInputs: total number of inputs (1-4)
-  function generateMultiInputCompositeShader(labelmapInputs, totalInputs) {
+  function generateMultiInputCompositeShader(
+    labelmapInputs,
+    totalInputs,
+    smoothInputs
+  ) {
     const rgba = ['r', 'g', 'b', 'a'];
     const allInputs = Array.from({ length: totalInputs }, (_, i) => i);
     const backgroundInputs = allInputs.filter(
@@ -1193,13 +1243,18 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
         const labelArrayIdx = labelmapInputs.indexOf(inputIdx);
 
         if (isLabelmap) {
+          // The native branch also handles neighborhoods with too many labels.
+          const useNative =
+            smoothInputs & (1 << inputIdx)
+              ? `!${smoothLabelCall(inputIdx, labelArrayIdx, true)} &&`
+              : '';
           return `
         // Process input ${inputIdx} as labelmap
         {
           float labelValue = tvalue.${rgba[inputIdx]};
           int segmentIndex = int(round(labelValue * labelScale${inputIdx} + labelOffset${inputIdx}));
 
-          if (segmentIndex > 0) {
+          if (${useNative} segmentIndex > 0) {
             float textureCoordinate = float(segmentIndex - 1) / labelOutlineTextureWidth;
             float labelmapRow = (float(${labelArrayIdx}) + 0.5) / numLabelmaps;
             float thicknessValue = texture2D(labelOutlineThicknessTexture, vec2(textureCoordinate, labelmapRow)).r;
@@ -1674,6 +1729,26 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
           vtkErrorMacro('Unsupported number of independent coordinates.');
       }
     }
+    const smoothInputs = getSmoothLabelInputMask();
+    if (smoothInputs) {
+      const derivatives = [];
+      for (let i = 0; i < numInputs; ++i) {
+        if (smoothInputs & (1 << i)) {
+          tcoordFSDec.push(`uniform float labelOutlineSmoothing${i};`);
+          // Derivatives must be taken in uniform flow, before any early exits.
+          derivatives.push(
+            `vec3 labelDx${i} = mat3(WCTCMatrix${i}) * dFdx(vertexWCVSOutput.xyz);`,
+            `vec3 labelDy${i} = mat3(WCTCMatrix${i}) * dFdy(vertexWCVSOutput.xyz);`
+          );
+        }
+      }
+      tcoordFSDec.push(vtkLabelBoundary, smoothLabelOutline);
+      FSSource = vtkShaderProgram.substitute(
+        FSSource,
+        '//VTK::UniformFlow::Impl',
+        [...derivatives, '//VTK::UniformFlow::Impl']
+      ).result;
+    }
     if (slabThickness > 0.0) {
       tcoordFSDec = tcoordFSDec.concat([
         'uniform vec3 spacing;',
@@ -1745,7 +1820,11 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
 
       if (labelmapInputs.length > 0) {
         tcoordFSImpl = tcoordFSImpl.concat(
-          generateMultiInputCompositeShader(labelmapInputs, tNumComp)
+          generateMultiInputCompositeShader(
+            labelmapInputs,
+            tNumComp,
+            smoothInputs
+          )
         );
       } else {
         tcoordFSImpl = tcoordFSImpl.concat(generateWeightedSumShader(tNumComp));
@@ -1758,6 +1837,14 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
             tcoordFSImpl = tcoordFSImpl.concat(getSlabLabelOutlineImplLines());
           } else if (useLabelOutline) {
             tcoordFSImpl = tcoordFSImpl.concat([
+              ...(smoothInputs
+                ? [
+                    'vec4 ink = vec4(0.0);',
+                    `if (${smoothLabelCall(0, 0, false)}) {`,
+                    '  gl_FragData[0] = vec4(ink.rgb / max(ink.a, 1e-6), ink.a);',
+                    '} else {',
+                  ]
+                : []),
               ...splitStringOnEnter(`
                 // Label outline mode for single component
                 float centerValue = tvalue.r;
@@ -1814,6 +1901,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
                   gl_FragData[0] = vec4(tColor, opacityToUse);
                 }
               `),
+              ...(smoothInputs ? ['}'] : []),
             ]);
           } else {
             tcoordFSImpl = tcoordFSImpl.concat([
@@ -2095,6 +2183,7 @@ const DEFAULT_VALUES = {
   lastHaveSeenDepthRequest: false,
   lastIndependentComponents: false,
   lastUseLabelOutline: false,
+  lastSmoothInputs: 0,
   lastNumValidInputs: 0,
   lastNumberOfComponents: 0,
   lastMultiTexturePerVolumeEnabled: false,

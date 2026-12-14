@@ -6,6 +6,10 @@ const { vtkErrorMacro } = macro;
 
 const VTK_MAX_VRCOMP = 4;
 
+function clampSmoothing(strength) {
+  return Number.isFinite(strength) ? Math.max(0, Math.min(strength, 1)) : 0;
+}
+
 // ----------------------------------------------------------------------------
 // vtkImageProperty methods
 // ----------------------------------------------------------------------------
@@ -13,6 +17,10 @@ const VTK_MAX_VRCOMP = 4;
 function vtkImageProperty(publicAPI, model) {
   // Set our className
   model.classHierarchy.push('vtkImageProperty');
+
+  const setSmoothing = publicAPI.setLabelOutlineSmoothing;
+  publicAPI.setLabelOutlineSmoothing = (strength) =>
+    setSmoothing(clampSmoothing(strength));
 
   publicAPI.getMTime = () => {
     let mTime = model.mtime;
@@ -144,6 +152,7 @@ const defaultValues = (initialValues) => ({
   labelOutlineOpacity: 1.0,
   updatedExtents: [],
   ...initialValues,
+  labelOutlineSmoothing: clampSmoothing(initialValues.labelOutlineSmoothing),
 });
 
 // ----------------------------------------------------------------------------
@@ -175,6 +184,7 @@ export function extend(publicAPI, model, initialValues = {}) {
     'opacity',
     'useLookupTableScalarRange',
     'useLabelOutline',
+    'labelOutlineSmoothing',
     'labelOutlineOpacity',
     'updatedExtents',
   ]);
