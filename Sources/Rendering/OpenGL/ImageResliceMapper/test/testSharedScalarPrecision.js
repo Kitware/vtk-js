@@ -77,8 +77,6 @@ function createSlice(imageData) {
 function createScene(hiddenExtensions) {
   gc = testUtils.createGarbageCollector();
   const { renderer, renderWindow, view } = createTrackedRenderView(gc);
-  // Norm16 and linear float filtering each avoid half float, so hiding them
-  // gives half float storage on every device
   const gl = view.getContext();
   const getExtension = gl.getExtension.bind(gl);
   vi.spyOn(gl, 'getExtension').mockImplementation((name) =>
@@ -97,9 +95,9 @@ function createScene(hiddenExtensions) {
 it.skipIf(__VTK_TEST_NO_WEBGL__)(
   'keeps full precision for a slice sharing scalars with a volume preferring size',
   () => {
+    // Without norm16, the volume gets half float
     const { renderer, renderWindow, renderCenter } = createScene([
       'EXT_texture_norm16',
-      'OES_texture_float_linear',
     ]);
     const imageData = createImageData(roundedValue);
     // The volume's layer renders first, so the volume uploads the scalars
@@ -132,15 +130,23 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
 it.skipIf(__VTK_TEST_NO_WEBGL__)(
   'stores streamed scalars exactly once their range leaves the exact half float range',
   () => {
-    const { renderer, renderCenter } = createScene([
+    const { renderer, renderWindow, renderCenter } = createScene([
       'EXT_texture_norm16',
-      'OES_texture_float_linear',
     ]);
     const imageData = createImageData(0);
     const scalars = imageData.getPointData().getScalars();
+    // Half float is exact for the first scalars, so the slice shares the
+    // volume's half float texture
+    renderer.addVolume(createVolume(imageData));
     const slice = createSlice(imageData);
-    renderer.addActor(slice);
+    const sliceRenderer = gc.registerResource(vtkRenderer.newInstance());
+    sliceRenderer.setLayer(1);
+    sliceRenderer.setPreserveColorBuffer(true);
+    sliceRenderer.addActor(slice);
+    renderWindow.setNumberOfLayers(2);
+    renderWindow.addRenderer(sliceRenderer);
     renderer.resetCamera();
+    sliceRenderer.resetCamera();
     expect(renderCenter()).toEqual(BLACK);
 
     // Streams the slice through the center at a value half float rounds
@@ -154,5 +160,38 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
       .setUpdatedExtents([[0, sideLen - 1, 0, sideLen - 1, z, z]]);
     imageData.modified();
     expect(renderCenter()).toEqual(WHITE);
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps one filterable texture when the device cannot filter exact storage',
+  () => {
+    const { renderer, renderWindow, renderCenter } = createScene([
+      'EXT_texture_norm16',
+      'OES_texture_float_linear',
+    ]);
+    const imageData = createImageData(roundedValue);
+    renderer.addVolume(createVolume(imageData));
+    const slice = createSlice(imageData);
+    slice.getProperty().setInterpolationTypeToLinear();
+    const sliceRenderer = gc.registerResource(vtkRenderer.newInstance());
+    sliceRenderer.setLayer(1);
+    sliceRenderer.setPreserveColorBuffer(true);
+    sliceRenderer.addActor(slice);
+    renderWindow.setNumberOfLayers(2);
+    renderWindow.addRenderer(sliceRenderer);
+    renderer.resetCamera();
+    sliceRenderer.resetCamera();
+    // Half float is the most accurate storage this device filters, so the
+    // slice samples 4097 rounded to 4096, and new scalars are uploaded once
+    expect(renderCenter()).toEqual(BLACK);
+    const allocations = ['texStorage3D', 'texImage3D'].map((method) =>
+      vi.spyOn(WebGL2RenderingContext.prototype, method)
+    );
+    imageData.getPointData().getScalars().modified();
+    expect(renderCenter()).toEqual(BLACK);
+    expect(
+      allocations.reduce((count, spy) => count + spy.mock.calls.length, 0)
+    ).toBe(1);
   }
 );
