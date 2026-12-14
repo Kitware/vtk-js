@@ -284,16 +284,30 @@ export interface vtkImageProperty extends vtkObject {
   getUseLookupTableScalarRange(): boolean;
 
   /**
-   * Queue changed voxel regions for a partial texture upload. After editing
-   * the scalar array, call scalars.dataChange() and supply all changed regions
-   * to each image property that displays the array.
+   * Replace the regions to upload on the next render. Call scalars.dataChange()
+   * after editing the array. Supply all changed regions to each property that
+   * displays it. An empty list requests a full upload of changed data.
    *
-   * Nonempty calls accumulate copies of the extents until the mapper uploads
-   * them. This preserves edits when a linked view skips a render. Passing []
-   * clears the queue so a changed image can be uploaded in full.
+   * The mapper clears the list after a successful upload.
    * @param extents Inclusive [xmin, xmax, ymin, ymax, zmin, zmax] bounds.
    */
   setUpdatedExtents(extents: Extent[]): boolean;
+
+  /**
+   * Append one changed region without dropping edits made since the last
+   * render. Useful when a linked view can skip a frame. Copies the bounds.
+   * For example, after each brush edit, mark the scalar data as changed
+   * and queue the edit on every property that displays the same labelmap.
+   * @example
+   * ```js
+   * scalars.dataChange();
+   * for (const property of labelProperties) {
+   *   property.addUpdatedExtent([xmin, xmax, ymin, ymax, zmin, zmax]);
+   * }
+   * ```
+   * @returns True if the region was added to the pending list.
+   */
+  addUpdatedExtent(extent: Extent): boolean;
 
   /** Get the regions awaiting upload. Treat the returned list as read-only. */
   getUpdatedExtents(): Extent[];

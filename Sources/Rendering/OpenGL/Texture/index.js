@@ -1354,38 +1354,15 @@ function vtkOpenGLTexture(publicAPI, model) {
     return true;
   };
 
-  function computeScaleOffsets(dataArray) {
-    const numComps = dataArray.getNumberOfComponents();
+  // Compute scale and offset per component from min and max per component
+  function computeScaleOffsets(min, max, numComps) {
     const offset = new Array(numComps);
     const scale = new Array(numComps);
     for (let c = 0; c < numComps; ++c) {
-      const [min, max] = dataArray.getRange(c);
-      offset[c] = min;
-      scale[c] = max - min || 1.0;
+      offset[c] = min[c];
+      scale[c] = max[c] - min[c] || 1.0;
     }
     return { scale, offset };
-  }
-
-  function deferScaleOffsets(info, dataArray) {
-    // Replace both getters on the first read so subsequent accesses share
-    // the same range and the texture can release its reference to the array.
-    function resolve() {
-      const { scale, offset } = computeScaleOffsets(dataArray);
-      Object.defineProperties(info, {
-        dataComputedScale: { value: scale, writable: true },
-        dataComputedOffset: { value: offset, writable: true },
-      });
-    }
-    for (const key of ['dataComputedScale', 'dataComputedOffset']) {
-      Object.defineProperty(info, key, {
-        configurable: true,
-        enumerable: true,
-        get() {
-          resolve();
-          return info[key];
-        },
-      });
-    }
   }
 
   // HalfFloat only represents numbers between [-2048, 2048] exactly accurate,
@@ -1439,12 +1416,19 @@ function vtkOpenGLTexture(publicAPI, model) {
     const dataType = dataArray.getDataType();
     const data = dataArray.getData();
 
-    // A subvolume upload reuses the allocated GL type. Scanning every
-    // voxel after each edit is only necessary if a consumer (e.g. volume
-    // projection) actually requests the data range.
-    let scaleOffsets;
+    // Compute min max from array
+    // Using the vtkDataArray.getRange() enables caching
+    const minArray = new Array(numComps);
+    const maxArray = new Array(numComps);
+    for (let c = 0; c < numComps; ++c) {
+      const [min, max] = dataArray.getRange(c);
+      minArray[c] = min;
+      maxArray[c] = max;
+    }
+
+    const scaleOffsets = computeScaleOffsets(minArray, maxArray, numComps);
+
     if (!keepDataType) {
-      scaleOffsets = computeScaleOffsets(dataArray);
       setCanUseHalfFloat(
         dataType,
         scaleOffsets.offset,
@@ -1775,21 +1759,31 @@ function vtkOpenGLTexture(publicAPI, model) {
       keepDataType
     );
 
-    // GL decoding uses the texture format (data = texture * scale + offset).
-    // Keep the actual scalar range separate from this fixed conversion.
+    const offset = [];
+    const scale = [];
+    for (let c = 0; c < numComps; ++c) {
+      offset[c] = 0.0;
+      scale[c] = 1.0;
+    }
+
+    // store the information, we will need it later
+    // offset and scale are the offset and scale required to get
+    // the texture value back to data values ala
+    // data = texture * scale + offset
+    // and texture = (data - offset)/scale
     model.volumeInfo = {
-      scale: new Array(numComps).fill(1.0),
-      offset: new Array(numComps).fill(0.0),
+      scale,
+      offset,
+      dataComputedScale: scaleOffsets.scale,
+      dataComputedOffset: scaleOffsets.offset,
       width,
       height,
       depth,
     };
-    if (scaleOffsets) {
-      model.volumeInfo.dataComputedScale = scaleOffsets.scale;
-      model.volumeInfo.dataComputedOffset = scaleOffsets.offset;
-    } else {
-      deferScaleOffsets(model.volumeInfo, dataArray);
-    }
+
+    // Create a copy of scale and offset to avoid aliasing issues
+    // Original is read only, copy is read/write
+    // Use the copy as volumeInfo.scale and volumeInfo.offset
 
     return publicAPI.create3DFromRaw({
       width,

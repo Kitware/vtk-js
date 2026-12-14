@@ -58,6 +58,50 @@ const { vtkErrorMacro } = macro;
 // An edit acknowledged by one window may be missing from the other one.
 const lastUploadByProperty = new WeakMap();
 
+// Cache only min/max pairs, never a reference to a mutable voxel buffer.
+// A partial edit can remove an extremum as well as introduce one. Rescan
+// each touched slice once and reduce its range with the unchanged slices.
+const sliceRanges = new WeakMap();
+
+function updateScalarRange(scalars, dims, extents, previousHash, hash) {
+  if (scalars.getNumberOfComponents() !== 1 || scalars.getRanges(false)?.[0]) {
+    return;
+  }
+  const [width, height, depth] = dims;
+  const stride = width * height;
+  const values = scalars.getData();
+  if (values.length !== stride * depth) return;
+
+  const cached = sliceRanges.get(scalars);
+  const canPatch =
+    extents.length &&
+    cached &&
+    cached.hash === previousHash &&
+    cached.stride === stride &&
+    cached.ranges.length === depth;
+  const ranges = canPatch ? cached.ranges : new Array(depth);
+  if (canPatch) {
+    for (const extent of extents) {
+      ranges.fill(null, extent[4], extent[5] + 1);
+    }
+  }
+  let min = Number.MAX_VALUE;
+  let max = -Number.MAX_VALUE;
+  for (let z = 0; z < depth; ++z) {
+    ranges[z] ??= vtkDataArray.computeRange(
+      values.subarray(z * stride, (z + 1) * stride)
+    );
+    min = Math.min(min, ranges[z].min);
+    max = Math.max(max, ranges[z].max);
+  }
+  scalars.setRange({ min, max }, 0);
+  sliceRanges.set(scalars, {
+    ranges,
+    stride,
+    hash,
+  });
+}
+
 const splitStringOnEnter = (str) =>
   str
     .split('\n')
@@ -379,6 +423,17 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       const canPatch =
         updatedExtents.length &&
         lastUploadByProperty.get(actorProperty) === tex?.hash;
+      // Compute the range while the array still matches this upload.
+      // Other windows and projection mappers share the cached result.
+      if (!canReuse || tex.hash !== scalarsHash || updatedExtents.length) {
+        updateScalarRange(
+          scalars,
+          dims,
+          canPatch ? updatedExtents : [],
+          tex?.hash,
+          scalarsHash
+        );
+      }
       let uploaded = true;
       if (!canReuse || (tex.hash !== scalarsHash && !canPatch)) {
         const newScalarTexture = vtkOpenGLTexture.newInstance();

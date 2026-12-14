@@ -22,30 +22,23 @@ function vtkImageProperty(publicAPI, model) {
   publicAPI.setLabelOutlineSmoothing = (strength) =>
     setSmoothing(clampSmoothing(strength));
 
-  // A linked view can skip a frame. Keep all edits made since its last
-  // upload, even if the brush reuses the same bounds array for each dab.
+  // A producer can either replace the full dirty list or queue each dab.
+  // Copy the bounds since a brush may reuse the same array on every move.
   const setExtents = publicAPI.setUpdatedExtents;
   let pendingKeys;
   publicAPI.setUpdatedExtents = (extents) => {
-    if (!extents.length) {
-      pendingKeys = undefined;
-      return setExtents([]);
-    }
-    if (!model.updatedExtents.length && extents.length === 1) {
-      return setExtents([extents[0].slice()]);
-    }
-    // A producer may resubmit the pending list. Index it only when
-    // accumulating edits and upload each distinct region once.
-    pendingKeys ??= new Set(model.updatedExtents.map((e) => e.join(',')));
-    const count = model.updatedExtents.length;
-    for (const extent of extents) {
-      const key = extent.join(',');
-      if (!pendingKeys.has(key)) {
-        pendingKeys.add(key);
-        model.updatedExtents.push(extent.slice());
-      }
-    }
-    if (model.updatedExtents.length === count) return false;
+    pendingKeys = undefined;
+    return setExtents(extents?.map((extent) => extent.slice()) ?? []);
+  };
+
+  publicAPI.addUpdatedExtent = (extent) => {
+    const pending = model.updatedExtents;
+    if (!pending.length) return setExtents([extent.slice()]);
+    pendingKeys ??= new Set(pending.map((e) => e.join(',')));
+    const key = extent.join(',');
+    if (pendingKeys.has(key)) return false;
+    pendingKeys.add(key);
+    pending.push(extent.slice());
     publicAPI.modified();
     return true;
   };
