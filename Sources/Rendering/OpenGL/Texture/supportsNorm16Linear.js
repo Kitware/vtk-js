@@ -101,6 +101,10 @@ function supportsNorm16Linear() {
     );
     const [r, g, b] = pixel;
 
+    gl.deleteTexture(tex);
+    gl.deleteProgram(program);
+    gl.deleteShader(vertexShader);
+    gl.deleteShader(fragmentShader);
     const webglLoseContext = gl.getExtension('WEBGL_lose_context');
     if (webglLoseContext) {
       webglLoseContext.loseContext();
