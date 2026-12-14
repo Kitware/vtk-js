@@ -209,6 +209,35 @@ float probeLabelStroke(vtkLabelSampler labels, LabelPlane plane, vec2 radius,
   return 1.0 - smoothstep(0.5 - aa, 0.5 + aa, vote);
 }
 
+#ifdef vtkImageLabelOutlineOn
+// A wide screen-space stroke can cover thousands of source cells when
+// zoomed out. Sample the footprint on a grid and trace its two center
+// lines more densely to catch one-cell gaps between grid samples.
+// All three grids include the nearest source cell.
+float minifiedLabelStroke(vtkLabelSampler labels, LabelPlane plane, float value,
+                          float width, vec2 unit, float margin, ivec2 low, ivec2 high) {
+  ivec2 span = high - low + 1;
+  ivec2 center = clamp(ivec2(floor(plane.f + 0.5)), low, high);
+  float best = (width + margin) * (width + margin);
+  float solid = width - margin;
+  for (int i = 0; i < 3; ++i) {
+    // At most 256 + 256 + 22 * 22 = 996 reads.
+    ivec2 count = i == 0 ? ivec2(256, 1) : i == 1 ? ivec2(1, 256) : ivec2(22);
+    ivec2 stride = (span + count - 1) / count;
+    ivec2 start = center - ((center - low) / stride) * stride;
+    for (int y = start.y; y <= high.y; y += stride.y) {
+      for (int x = start.x; x <= high.x; x += stride.x) {
+        if (readLabel(labels, plane, x, y) == value) continue;
+        vec2 d = max(abs(vec2(x, y) - plane.f) - 0.5, 0.0) / unit;
+        best = min(best, dot(d, d));
+        if (best <= solid * solid) return 1.0;
+      }
+    }
+  }
+  return 1.0 - smoothstep(width - margin, width + margin, sqrt(best));
+}
+#endif
+
 // Test the same reconstructed contour at the requested inward offset.
 // A local vote can saturate far from a boundary. Only search for a
 // direction if the pixel is outside the small filter's useful range.
@@ -238,15 +267,22 @@ float labelStroke(vtkLabelSampler labels, LabelPlane plane, LabelBoundary edge,
     ivec2 low = ivec2(floor(plane.f - radius + 0.5));
     ivec2 high = ivec2(floor(plane.f + radius + 0.5));
 #ifdef vtkImageLabelOutlineOn
-    // A strided search can skip an entire gap when the image is
-    // minified. Search source texels, clipping the disc to the image.
+    // Clip to the image before budgeting four fetches per inner loop.
     low = max(low, -plane.base.xy);
     high = min(high, plane.last.xy - plane.base.xy);
+    ivec2 span = high - low + 1;
+    // Budget at most 1024 search reads per minified fragment.
+    if (spacing < 1.0 && ((span.x + 3) / 4) * span.y > 256) {
+      return minifiedLabelStroke(labels, plane, value, width, unit, margin, low, high);
+    }
 #endif
-    // The box distance can underestimate the distance to the cell
-    // center by half a diagonal. Only shortcut if the stroke reaches
-    // that center and the opposing cell survives filtering.
-    float solid = max(0.0, width - margin - 0.5 * length(1.0 / unit));
+    // A thick voxel spans many stroke units. Slide along its long axis
+    // while leaving room for the filter at the end of a run. A negative
+    // limit lets the projection reach the next cell if the run continues.
+    float inset = max(support, spacing) - 0.5 * spacing;
+    vec2 limit = max(vec2(-0.5), 0.5 - inset * unit);
+    vec2 interior = max(limit, 0.0);
+    float solid = max(0.0, width - margin);
     float best = r * r;
     ivec2 cell = ivec2(0);
     dir = vec2(0.0);
@@ -270,10 +306,13 @@ float labelStroke(vtkLabelSampler labels, LabelPlane plane, LabelBoundary edge,
         if (d2[index] < best) {
           cell = ivec2(x + index, y);
           best = d2[index];
-          if (best < solid * solid) {
-            if (support <= spacing) return 1.0;
+          vec2 q = clamp(plane.f, vec2(cell) - interior, vec2(cell) + interior);
+          vec2 d = (q - plane.f) / unit;
+          if (dot(d, d) < solid * solid) {
+            // A cell alone holds a majority for kernels this small.
+            if (support <= 0.9 * spacing) return 1.0;
             vec2 gradient;
-            float vote = labelVote(labels, plane, vec2(cell), edge.radius, value, gradient);
+            float vote = labelVote(labels, plane, q, edge.radius, value, gradient);
             if (vote < 0.5) return 1.0;
           }
         }
@@ -289,23 +328,23 @@ float labelStroke(vtkLabelSampler labels, LabelPlane plane, LabelBoundary edge,
                          readLabel(labels, plane, c.x, c.y - 1),
                          readLabel(labels, plane, c.x, c.y + 1));
     bvec4 same = equal(adjacent, vec4(value));
-    // Project along the neighboring run, stopping at its last cell
-    // center. A probe through the raw box corner can miss a rounded tip.
-    vec2 bound = clamp(shift, -0.5 * vec2(not(same.yw)), 0.5 * vec2(not(same.xz)));
-    // A full-width probe can cross both sides of a one-cell gap.
-    // Measure narrow runs directly from their center line.
-    if (all(same.xy) || all(same.zw)) {
+    // A narrow run has a protected center line. For wider runs a
+    // strong filter can leave only the region between two cells.
+    bvec2 isolated = bvec2(all(same.xy), all(same.zw));
+    bool thin = false;
+    if (any(isolated)) {
       vec4 corners = vec4(readLabel(labels, plane, c.x - 1, c.y - 1),
                           readLabel(labels, plane, c.x + 1, c.y - 1),
                           readLabel(labels, plane, c.x - 1, c.y + 1),
                           readLabel(labels, plane, c.x + 1, c.y + 1));
-      if (thinLabelCell(not(same), notEqual(corners, vec4(value)))) {
-        vec2 inset = 0.5 * (1.0 - unit / max(unit.x, unit.y));
-        vec2 d = (shift - clamp(shift, min(bound, -inset), max(bound, inset))) / unit;
-        return 1.0 - smoothstep(width - margin, width + margin, length(d) - 0.5 * spacing);
-      }
+      thin = thinLabelCell(not(same), notEqual(corners, vec4(value)));
     }
+    vec2 stop = thin ? 0.5 * (1.0 - spacing * unit) : mix(limit, interior, isolated);
+    vec2 bound = clamp(shift, mix(vec2(-0.5), -stop, same.yw), mix(vec2(0.5), stop, same.xz));
     nearest = (shift - bound) / unit;
+    if (thin) {
+      return 1.0 - smoothstep(width - margin, width + margin, length(nearest) - 0.5 * spacing);
+    }
     // A uniform 3x3 decides the fill but a wider filter can still
     // contribute to the normal. Recover it only near the inner edge,
     // so that crossing a tile boundary cannot change the direction.
@@ -332,7 +371,8 @@ float labelStroke(vtkLabelSampler labels, LabelPlane plane, LabelBoundary edge,
   // At a convex corner the average direction points between the two
   // walls. Probe the nearer wall only if it can add coverage.
   if (stroke >= 1.0 || dot(nearest, nearest) < 1e-10) return stroke;
-  vec2 other = plane.f + normalize(nearest) * unit * width;
+  // Stop inside the opposing run instead of crossing its far side.
+  vec2 other = plane.f + normalize(nearest) * unit * min(width, length(nearest));
   if (all(equal(other, probe))) return stroke;
   return max(stroke, probeLabelStroke(labels, plane, edge.radius, value, other, unit, margin));
 }

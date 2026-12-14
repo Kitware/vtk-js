@@ -188,7 +188,7 @@ function linkedScene(gc) {
     expect(gl.getError()).toBe(gl.NO_ERROR);
     return rgba;
   }
-  return { draw, plane, mapper, property, values, actor, labels };
+  return { draw, plane, mapper, property, values, actor, labels, renderer };
 }
 
 it.skipIf(__VTK_TEST_NO_WEBGL__).each([false, true])(
@@ -224,6 +224,59 @@ it.skipIf(__VTK_TEST_NO_WEBGL__).each([false, true])(
     b.plane.setOrigin(10, 10, 1);
     expect(read(b)).toEqual([true, true]);
     expect(read(a)).toEqual([true, true]);
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'clips brush bounds to the texture before updating both the range and the pixels',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { draw, property, labels, values, plane, renderer } = linkedScene(gc);
+    const scalars = labels.getPointData().getScalars();
+    const red = (x, y) => draw()[4 * (10 * x + 5 + pixels * (10 * y + 5))];
+    // The fixture initially frames only the middle plane. Include the whole volume.
+    renderer.getActiveCamera().setClippingRange(0.1, 1000);
+    plane.setOrigin(10, 10, 0);
+    expect(red(0, 0)).toBe(0);
+
+    // A brush centered on a corner includes out-of-volume rows and slices.
+    const lower = [-2, 0, -3, 0, -1, 0];
+    const upper = [size - 1, size + 2, size - 1, size, 2, 4];
+    const last = values.length - 1;
+    for (const label of [1, 0]) {
+      values[0] = label;
+      values[last] = label;
+      scalars.dataChange();
+      property.setUpdatedExtents([lower, upper]);
+      // Neither an empty region nor a disjoint one should be uploaded.
+      property.addUpdatedExtent([0, 0, 0, 0, 1, 0]);
+      property.addUpdatedExtent([size, size + 3, 0, 0, 0, 0]);
+      plane.setOrigin(10, 10, 0);
+      expect(red(0, 0)).toBe(255 * label);
+      expect(scalars.getRange()).toEqual([0, label]);
+      expect(property.getUpdatedExtents()).toEqual([]);
+      plane.setOrigin(10, 10, 2);
+      expect(red(size - 1, size - 1)).toBe(255 * label);
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'refreshes a changed labelmap if none of the supplied regions intersect it',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { draw, property, labels, values } = linkedScene(gc);
+    const scalars = labels.getPointData().getScalars();
+    const center = () => draw()[4 * (105 + pixels * 105)];
+    expect(center()).toBe(0);
+    values[10 + size * (10 + size)] = 1;
+    scalars.dataChange();
+    property.addUpdatedExtent([0, 1, 0, 1, -3, -1]);
+    expect(center()).toBe(255);
+    expect(scalars.getRange()).toEqual([0, 1]);
+    expect(property.getUpdatedExtents()).toEqual([]);
     gc.releaseResources();
   }
 );

@@ -36,8 +36,14 @@ function fillDisc(values, radius) {
   }
 }
 
-function scene(gc, mode, ArrayType, depth = 3, gridSize = size) {
-  const sidePixels = gridSize * (pixels / size);
+function scene(
+  gc,
+  mode,
+  ArrayType,
+  depth = 3,
+  gridSize = size,
+  sidePixels = gridSize * (pixels / size)
+) {
   const { renderer, renderWindow, view } = createTrackedRenderView(gc);
   view.setSize(sidePixels, sidePixels);
   const gl = view.getContext();
@@ -1207,6 +1213,145 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
           inside = hit;
         }
         expect(runs, `column ${x}, smoothing ${strength}`).toBe(1);
+      }
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__).each(['coronal', 'sagittal'])(
+  'keeps the rim attached around a 2x2 opening on a thick-slice %s view',
+  (view) => {
+    const gc = testUtils.createGarbageCollector();
+    const { setMask, labels, draw, plane, renderer, property } = maskScene(
+      gc,
+      'reslice',
+      grid
+    );
+    const camera = renderer.getActiveCamera();
+    const coronal = view === 'coronal';
+    const normal = coronal ? [0, -1, 0] : [1, 0, 0];
+    plane.setNormal(...normal);
+    camera.setViewUp(0, 0, 1);
+    camera.setParallelScale(grid / 4);
+    setMask((x, y, z) => {
+      const u = coronal ? x : y;
+      return u < 0 || u > 1 || z < 0 || z > 1;
+    });
+    property.setLabelOutlineThickness([4]);
+    for (const ratio of [2, 3, 10]) {
+      labels.setSpacing(0.5, 0.5, 0.5 * ratio);
+      const origin = labels.indexToWorld([
+        mid + (coronal ? 0.5 : 0),
+        mid + (coronal ? 0 : 0.5),
+        mid + 0.5,
+      ]);
+      plane.setOrigin(...origin);
+      camera.setFocalPoint(...origin);
+      camera.setPosition(...origin.map((p, i) => p + 400 * normal[i]));
+      renderer.resetCameraClippingRange();
+      for (const strength of [0.4, 1]) {
+        const rgba = draw(strength);
+        const context = `spacing ratio ${ratio}, smoothing ${strength}`;
+        expect(sample(rgba, center, center), context).toBe(0);
+        // A ray across either side or end must go from the opening
+        // to a single four-voxel stroke without a strip of fill.
+        for (const sign of [-1, 1]) {
+          for (const vertical of [false, true]) {
+            let length = 0;
+            let gap = 0;
+            for (let i = 0; i < 160; ++i) {
+              const t = center + (sign > 0 ? i : -i - 1);
+              const v = vertical
+                ? sample(rgba, center, t)
+                : sample(rgba, t, center);
+              if (v >= halfway) {
+                expect(gap, context).toBeLessThanOrEqual(1);
+                ++length;
+              } else if (length || v > 24) {
+                ++gap;
+              }
+            }
+            expect(Math.abs(length - 40), context).toBeLessThanOrEqual(1);
+          }
+        }
+        // The outer edge must round off towards both caps. A pinched
+        // end gets wider again or separates into two bright runs.
+        for (const sx of [-1, 1]) {
+          for (const sy of [-1, 1]) {
+            let last = 60;
+            let errors = 0;
+            for (let y = 0; y < 150; ++y) {
+              let outer = -1;
+              for (let x = 0; x < 60; ++x) {
+                const px = center + (sx > 0 ? x : -x - 1);
+                const py = center + (sy > 0 ? y : -y - 1);
+                if (sample(rgba, px, py) >= halfway) {
+                  if (outer !== -1 && x > outer + 1) ++errors;
+                  outer = x;
+                }
+              }
+              if (outer > last + 1) ++errors;
+              last = outer;
+            }
+            expect(errors, context).toBe(0);
+          }
+        }
+      }
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps one-voxel gaps and the requested width under strong minification',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const n = 201;
+    const buffer = 64;
+    const { draw, values, labels, property, renderer } = scene(
+      gc,
+      'image',
+      Uint8Array,
+      3,
+      n,
+      buffer
+    );
+    const camera = renderer.getActiveCamera();
+    opaqueOutline(property);
+    property.setLabelOutlineThickness([10]);
+    const axis = (n - 1) / 2;
+    for (const vertical of [true, false]) {
+      for (const pitch of [4, 8]) {
+        camera.setParallelScale((buffer * pitch) / 2);
+        for (let phase = 0; phase < pitch; ++phase) {
+          const gap = axis + phase;
+          for (let p = 0; p < values.length; ++p) {
+            const k = vertical ? p % n : Math.floor(p / n) % n;
+            values[p] = k === gap ? 0 : 1;
+          }
+          labels.getPointData().getScalars().dataChange();
+          // Put one pixel center exactly ten screen pixels from a gap
+          // between samples. Nearest-neighbor rendering misses this gap.
+          const offset = gap + 0.5 - pitch / 2;
+          const x = vertical ? offset : axis;
+          const y = vertical ? axis : offset;
+          camera.setFocalPoint(x, y, 1);
+          camera.setPosition(x, y, 101);
+          renderer.resetCameraClippingRange();
+          const rgba = draw(0.4);
+          const channel = (i) =>
+            rgba[
+              4 *
+                (buffer / 2 +
+                  (vertical ? i : 0) +
+                  buffer * (buffer / 2 + (vertical ? 0 : i)))
+            ];
+          const context = `pitch ${pitch}, phase ${phase}, vertical ${vertical}`;
+          expect(channel(5), context).toBeGreaterThan(240);
+          expect(Math.abs(channel(10) - halfway), context).toBeLessThan(6);
+          expect(channel(11), context).toBeLessThan(60);
+        }
       }
     }
     gc.releaseResources();

@@ -58,6 +58,31 @@ const { vtkErrorMacro } = macro;
 // An edit acknowledged by one window may be missing from the other one.
 const lastUploadByProperty = new WeakMap();
 
+// Brush bounds can extend outside the volume. Clip once so the range
+// cache, the source buffer reads and texSubImage3D use the same voxels.
+function clipUpdatedExtents(extents, [width, height, depth]) {
+  if (!extents.length) return extents;
+  const clipped = [];
+  for (const [x0, x1, y0, y1, z0, z1] of extents) {
+    const region = [
+      Math.max(0, Math.ceil(x0)),
+      Math.min(width - 1, Math.floor(x1)),
+      Math.max(0, Math.ceil(y0)),
+      Math.min(height - 1, Math.floor(y1)),
+      Math.max(0, Math.ceil(z0)),
+      Math.min(depth - 1, Math.floor(z1)),
+    ];
+    if (
+      region[0] <= region[1] &&
+      region[2] <= region[3] &&
+      region[4] <= region[5]
+    ) {
+      clipped.push(region);
+    }
+  }
+  return clipped;
+}
+
 // Cache only min/max pairs, never a reference to a mutable voxel buffer.
 // A partial edit can remove an extremum as well as introduce one. Rescan
 // each touched slice once and reduce its range with the unchanged slices.
@@ -70,7 +95,11 @@ function updateScalarRange(scalars, dims, extents, previousHash, hash) {
   const [width, height, depth] = dims;
   const stride = width * height;
   const values = scalars.getData();
-  if (values.length !== stride * depth) return;
+  if (
+    typeof values?.subarray !== 'function' ||
+    values.length !== stride * depth
+  )
+    return;
 
   const cached = sliceRanges.get(scalars);
   const canPatch =
@@ -407,8 +436,9 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
         model._openGLRenderWindow.getGraphicsResourceForObject(scalars);
       const scalarsHash = getImageDataHash(imageData, scalars);
       const actorProperty = actorProperties[inputIndex];
-      const updatedExtents = actorProperty?.getUpdatedExtents() ?? [];
+      const pendingExtents = actorProperty?.getUpdatedExtents() ?? [];
       const dims = imageData.getDimensions();
+      const updatedExtents = clipUpdatedExtents(pendingExtents, dims);
       const texture = tex?.oglObject;
       const info = texture?.getVolumeInfo();
       const canReuse =
@@ -478,7 +508,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
 
       if (uploaded && actorProperty) {
         lastUploadByProperty.set(actorProperty, scalarsHash);
-        if (updatedExtents.length) {
+        if (pendingExtents.length) {
           actorProperty.setUpdatedExtents([]);
         }
       }

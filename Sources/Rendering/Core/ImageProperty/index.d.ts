@@ -119,7 +119,8 @@ export interface vtkImageProperty extends vtkObject {
    * footprint accounts for the in-plane spacing, including thick slices.
    * Width is approximate at curves and junctions. More than four labels
    * in the filter, oblique or curved slices, slabs and WebGPU use native
-   * rendering. Wider strokes inspect more neighboring cells.
+   * rendering. Wide outlines on zoomed-out ImageMapper views use a bounded
+   * sample grid. Small features between samples can lose their outline.
    *
    * @example
    * ```js
@@ -292,6 +293,9 @@ export interface vtkImageProperty extends vtkObject {
    * after editing the array. Supply all changed regions to each property that
    * displays it. An empty list requests a full upload of changed data.
    *
+   * The OpenGL reslice mapper clips regions to the texture bounds before
+   * computing scalar ranges and uploading pixels. If no region intersects
+   * a changed volume, it refreshes the whole texture.
    * The mapper clears the list after a successful upload.
    * @param extents Inclusive [xmin, xmax, ymin, ymax, zmin, zmax] bounds.
    */
