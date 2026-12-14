@@ -1088,3 +1088,127 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     gc.releaseResources();
   }
 );
+
+// At 10 pixels per voxel this puts integer voxel coordinates on pixel centers.
+function alignPixelCenters(renderer) {
+  const camera = renderer.getActiveCamera();
+  camera.setFocalPoint(mid - 0.05, mid - 0.05, 1);
+  camera.setPosition(mid - 0.05, mid - 0.05, 101);
+  renderer.resetCameraClippingRange();
+}
+
+it.skipIf(__VTK_TEST_NO_WEBGL__).each(['image', 'reslice', 'overlay'])(
+  'keeps all four inner corners of a square intact in %s rendering',
+  (mode) => {
+    const gc = testUtils.createGarbageCollector();
+    const { setMask, draw, property, renderer } = maskScene(gc, mode);
+    setMask((x, y) => Math.abs(x) <= 17 && Math.abs(y) <= 17);
+    for (const [width, strength] of [
+      [3, 0.2],
+      [5, 0.8],
+      [10, 1],
+    ]) {
+      property.setLabelOutlineThickness([
+        mode === 'image' ? 10 * width : width,
+      ]);
+      const inner = (17.5 - width) * 10;
+      const rgba = draw(strength);
+      // Check the full bend for notches to either side of the diagonal.
+      let errors = 0;
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          for (let x = inner - 20; x < inner + 20; ++x) {
+            for (let y = inner - 20; y < inner + 20; ++y) {
+              const col = center + (sx > 0 ? x : -x - 1);
+              const row = center + (sy > 0 ? y : -y - 1);
+              const stroke = sample(rgba, col, row) >= halfway;
+              if (stroke !== (x >= inner || y >= inner)) ++errors;
+            }
+          }
+        }
+      }
+      expect(errors, `width ${width}, smoothing ${strength}`).toBe(0);
+    }
+
+    // Move the inner edge onto the pixel centers and check its coverage.
+    alignPixelCenters(renderer);
+    const width = 10;
+    property.setLabelOutlineThickness([mode === 'image' ? 10 * width : width]);
+    const edge = center + (17.5 - width) * 10;
+    const aligned = draw(1);
+    for (let i = 0; i <= 25; ++i) {
+      const a = sample(aligned, edge, edge - i);
+      const b = sample(aligned, edge - i, edge);
+      expect(Math.abs(a - halfway)).toBeLessThan(6);
+      expect(Math.abs(b - halfway)).toBeLessThan(6);
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__).each(['image', 'reslice', 'overlay'])(
+  'antialiases the concave corner of an L at low smoothing in %s rendering',
+  (mode) => {
+    const gc = testUtils.createGarbageCollector();
+    const { setMask, draw, property, renderer } = maskScene(gc, mode);
+    alignPixelCenters(renderer);
+
+    // The stroke follows the rounded corner between (1, 0.2) and (1, 0.4).
+    setMask((x, y) => x >= 0 || y >= 0);
+    property.setLabelOutlineThickness([mode === 'image' ? 20 : 2]);
+    const corner = draw(0.2);
+    const at = (x, y) => sample(corner, center + x, center + y);
+    expect(at(10, 2)).toBeGreaterThan(240);
+    expect(Math.abs(at(10, 3) - halfway)).toBeLessThan(16);
+    expect(at(10, 4)).toBeLessThan(70);
+    expect(at(4, 10)).toBeLessThan(70);
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__).each(['image', 'reslice', 'overlay'])(
+  'keeps a round hole antialiased at low smoothing in %s rendering',
+  (mode) => {
+    const gc = testUtils.createGarbageCollector();
+    const { setMask, draw, property, renderer } = maskScene(gc, mode);
+    alignPixelCenters(renderer);
+    setMask((x, y) => x * x + y * y > 64);
+    property.setLabelOutlineThickness([mode === 'image' ? 10 : 1]);
+    const ring = draw(0.2);
+    // Check the transition near (6.7, 6.2) in each quadrant.
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        const point = (x) => sample(ring, center + sx * x, center + sy * 62);
+        expect(point(65)).toBeGreaterThan(240);
+        expect(Math.abs(point(67) - halfway)).toBeLessThan(16);
+        expect(point(68)).toBeLessThan(70);
+      }
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps a single stroke over the rounded end of a one-voxel step',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { setMask, draw, renderer } = maskScene(gc, 'reslice');
+    setMask((x, y) => y <= 0 || (x === 0 && y <= 2));
+    const zoom = 20;
+    renderer.getActiveCamera().setParallelScale(side / (2 * zoom));
+    for (const strength of [0.2, 0.4]) {
+      const rgba = draw(strength);
+      for (let x = center - zoom; x < center + zoom; ++x) {
+        let runs = 0;
+        let inside = false;
+        for (let y = center - 2 * zoom; y < center + 4 * zoom; ++y) {
+          const hit = sample(rgba, x, y) >= halfway;
+          if (hit && !inside) ++runs;
+          inside = hit;
+        }
+        expect(runs, `column ${x}, smoothing ${strength}`).toBe(1);
+      }
+    }
+    gc.releaseResources();
+  }
+);
