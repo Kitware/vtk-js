@@ -39,7 +39,9 @@ export function getImageDataHash(
  *
  * Callers sharing the scalars get the most accurate storage any of them needs.
  * A half float texture is uploaded again at exact storage when a caller does
- * not prefer size over accuracy and half float would lose precision.
+ * not prefer size over accuracy and half float would lose precision, unless
+ * the device cannot filter exact storage. The texture is always stored in a
+ * format the device can filter.
  *
  * @param options.openGLRenderWindow The render window that owns the shared texture
  * @param options.imageData The image data that contains the scalars

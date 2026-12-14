@@ -202,6 +202,27 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
 );
 
 it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps exact fractional values for a nearest Float32 image slice',
+  () => {
+    const { renderer, renderRow } = createScene();
+    const mapper = gc.registerResource(vtkImageMapper.newInstance());
+    // Within [-2048, 2048], yet half float stores 1 + 2 ** -11 as 1
+    const fraction = 2 ** -11;
+    mapper.setInputData(createImageData(Float32Array, 1, 1 + fraction));
+    renderer.addActor(
+      createImageSlice(mapper, {
+        nearest: true,
+        window: fraction / 2,
+        level: 1 + fraction / 2,
+      })
+    );
+    const row = renderRow();
+    expect(row[0]).toBe(0);
+    expect(row[row.length - 1]).toBe(255);
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
   'shows an image slice with a piecewise function when 32-bit float cannot be filtered',
   () => {
     const { renderer, renderRow } = createScene();
@@ -218,7 +239,7 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
 );
 
 it.skipIf(__VTK_TEST_NO_WEBGL__)(
-  'shows a Float32 reslice when 32-bit float cannot be filtered',
+  'filters a Float32 reslice when 32-bit float cannot be filtered',
   () => {
     const { renderer, renderRow } = createScene();
     const mapper = gc.registerResource(vtkImageResliceMapper.newInstance());
@@ -229,12 +250,12 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     renderer.addActor(
       createImageSlice(mapper, { window: HIGH - LOW, level: (LOW + HIGH) / 2 })
     );
-    expectDarkToBright(renderRow());
+    expectSmooth(renderRow());
   }
 );
 
 it.skipIf(__VTK_TEST_NO_WEBGL__)(
-  'shows a Float32 volume when 32-bit float cannot be filtered',
+  'filters a Float32 volume when 32-bit float cannot be filtered',
   () => {
     const { renderer, renderRow } = createScene();
     const mapper = gc.registerResource(vtkVolumeMapper.newInstance());
@@ -251,6 +272,6 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     volume.getProperty().setScalarOpacity(0, opacity);
     volume.getProperty().setScalarOpacityUnitDistance(0, 0.01);
     renderer.addVolume(volume);
-    expectDarkToBright(renderRow());
+    expectSmooth(renderRow());
   }
 );
