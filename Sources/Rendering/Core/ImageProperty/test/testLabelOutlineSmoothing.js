@@ -940,3 +940,151 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     gc.releaseResources();
   }
 );
+
+it.skipIf(__VTK_TEST_NO_WEBGL__).each(['image', 'reslice', 'overlay'])(
+  'keeps the rim of a round %s hole uniform at the four axial tips',
+  (mode) => {
+    const gc = testUtils.createGarbageCollector();
+    const { setMask, draw, property } = maskScene(gc, mode);
+    setMask((x, y) => x * x + y * y > 64);
+    for (const width of [1, 3]) {
+      property.setLabelOutlineThickness([
+        mode === 'image' ? width * 10 : width,
+      ]);
+      for (const strength of [0.8, 1]) {
+        const rgba = draw(strength);
+        let error = 0;
+        let gaps = 0;
+        for (let i = 0; i < 360; ++i) {
+          const a = (Math.PI * i) / 180;
+          let count = 0;
+          let end = -1;
+          for (let r = 60; r < 140; ++r) {
+            const col = Math.floor(center + r * Math.cos(a));
+            const row = Math.floor(center + r * Math.sin(a));
+            if (sample(rgba, col, row) >= halfway) {
+              if (end >= 0 && r !== end + 1) ++gaps;
+              ++count;
+              end = r;
+            }
+          }
+          error = Math.max(error, Math.abs(count - 10 * width));
+        }
+        expect(gaps).toBe(0);
+        expect(
+          error,
+          `width ${width}, smoothing ${strength}`
+        ).toBeLessThanOrEqual(2);
+      }
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__).each(['image', 'reslice', 'overlay'])(
+  'leaves only fill where smoothing closes a 2x2 %s opening',
+  (mode) => {
+    const gc = testUtils.createGarbageCollector();
+    const { draw, setMask, property, renderer } = maskScene(gc, mode);
+    setMask((x, y) => x < 0 || x > 1 || y < 0 || y > 1);
+    // Place the exact symmetry point at a pixel center to catch single dots.
+    const camera = renderer.getActiveCamera();
+    camera.setFocalPoint(mid + 0.45, mid + 0.45, 1);
+    camera.setPosition(mid + 0.45, mid + 0.45, 101);
+    renderer.resetCameraClippingRange();
+    for (const width of [1, 3, 5]) {
+      property.setLabelOutlineThickness([
+        mode === 'image' ? 10 * width : width,
+      ]);
+      const open = draw(0.4);
+      expect(sample(open, center, center)).toBeLessThan(15);
+      expect(sample(open, center + 14, center)).toBeGreaterThan(225);
+      for (const strength of [0.8, 1]) {
+        const closed = draw(strength);
+        let error = 0;
+        for (let j = -65; j <= 65; j++) {
+          for (let i = -65; i <= 65; i++) {
+            error = Math.max(
+              error,
+              Math.abs(sample(closed, center + i, center + j) - 51)
+            );
+          }
+        }
+        expect(
+          error,
+          `width ${width}, smoothing ${strength}`
+        ).toBeLessThanOrEqual(3);
+      }
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__).each(['image', 'reslice'])(
+  'antialiases the end of a two-cell %s slot at the reconstructed contour',
+  (mode) => {
+    const gc = testUtils.createGarbageCollector();
+    const { draw, setMask, property } = maskScene(gc, mode);
+    setMask((x, y) => y >= 0 && !(x >= 0 && x <= 1 && y <= 2));
+    property.setLabelOutlineThickness([mode === 'image' ? 30 : 3]);
+    const rgba = draw(1);
+    // At x = 0.55, the reconstructed tip is near y = 1.32. The inner
+    // edge should cross the pixel centered at 4.35, three units later.
+    const line = (j) => sample(rgba, center + 5, center + j);
+    expect(line(42)).toBeGreaterThan(235);
+    expect(line(43)).toBeGreaterThan(60);
+    expect(line(43)).toBeLessThan(200);
+    expect(line(44)).toBeLessThan(60);
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps minified ImageMapper gaps aligned with the source cells',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { property, draw, setMask, renderer } = maskScene(gc, 'image');
+    const camera = renderer.getActiveCamera();
+    property.setLabelOutlineThickness([2]);
+    for (const pitch of [2, 3]) {
+      camera.setParallelScale(center * pitch);
+      for (const width of [1, 2]) {
+        const reference = new Map();
+        for (let phase = 0; phase < pitch; ++phase) {
+          const alongX = pitch === 2;
+          setMask((x, y) => {
+            const offset = (alongX ? x : y) - phase;
+            return offset < 0 || offset >= width;
+          });
+          // Move the camera along with the gap. The far side of the
+          // two-pixel rim has half contrast at this same subpixel position.
+          for (const sign of [-1, 1]) {
+            const edge = mid + phase - 0.5 + (sign > 0 ? width : 0);
+            const point = edge + (sign * 2 - 0.5) * pitch;
+            const x = alongX ? point : mid;
+            const y = alongX ? mid : point;
+            camera.setFocalPoint(x, y, 1);
+            camera.setPosition(x, y, 101);
+            renderer.resetCameraClippingRange();
+            for (const strength of [0.4, 1]) {
+              const rgba = draw(strength);
+              const hit = sample(rgba, center, center);
+              // A strong filter can move the edge of the wider gap.
+              // Translating it by a whole voxel must never change that edge.
+              if (phase === 0 && sign === -1) reference.set(strength, hit);
+              const message = `pitch ${pitch}, width ${width}, phase ${phase}, direction ${sign}, strength ${strength}`;
+              if (strength === 0.4 || width === 1) {
+                expect(Math.abs(hit - halfway), message).toBeLessThan(5);
+              }
+              expect(
+                Math.abs(hit - reference.get(strength)),
+                message
+              ).toBeLessThan(4);
+            }
+          }
+        }
+      }
+    }
+    gc.releaseResources();
+  }
+);
