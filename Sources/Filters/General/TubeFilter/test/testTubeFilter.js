@@ -12,6 +12,7 @@ import vtkPolyData from 'vtk.js/Sources/Common/DataModel/PolyData';
 import vtkRenderWindow from 'vtk.js/Sources/Rendering/Core/RenderWindow';
 import vtkRenderer from 'vtk.js/Sources/Rendering/Core/Renderer';
 import vtkTubeFilter from 'vtk.js/Sources/Filters/General/TubeFilter';
+import { setLoggerFunction } from 'vtk.js/Sources/macros';
 
 import {
   ColorMode,
@@ -348,4 +349,103 @@ it('Test vtkTubeFilter celldata/pointdata copying', () => {
     ),
     'diameter cell data is copied correctly'
   ).toBeTruthy();
+});
+
+it('Test vtkTubeFilter sliding normals on a polyline with a diagonal last segment', () => {
+  const warnings = [];
+  const originalWarn = console.warn;
+  setLoggerFunction('warn', (...args) => {
+    warnings.push(args.join(' '));
+  });
+
+  try {
+    // The first two segments produce the normal [0, 1, 0]. With the
+    // aliasing bug, that normal is reused for every point; at the start of
+    // the last segment the averaged direction becomes parallel to it, which
+    // triggers "Bad normal" and drops the rest of the tube.
+    const numberOfSides = 8;
+    const centerline = [0, 0, 0, 1, 0, 0, 1, 0, -1, 0, 1, -2, 1, 2, -1];
+    const line = [5, 0, 1, 2, 3, 4];
+    const scalars = [1, 1.25, 1.5, 1.75, 2];
+    const radius = 0.5;
+    const radiusFactor = 2;
+
+    const polyData = vtkPolyData.newInstance();
+    const points = vtkPoints.newInstance({ dataType: VtkDataTypes.FLOAT });
+    points.setData(new Float32Array(centerline));
+    const scalarArray = vtkDataArray.newInstance({
+      name: 'Scalars',
+      values: new Float32Array(scalars),
+    });
+
+    polyData.setPoints(points);
+    polyData.getLines().setData(new Uint32Array(line));
+    polyData.getPointData().setScalars(scalarArray);
+
+    const tubeFilter = vtkTubeFilter.newInstance({
+      capping: false,
+      numberOfSides,
+      radius,
+      radiusFactor,
+      varyRadius: VaryRadius.VARY_RADIUS_BY_SCALAR,
+    });
+    tubeFilter.setInputData(polyData);
+    tubeFilter.setInputArrayToProcess(0, 'Scalars', 'PointData', 'Scalars');
+
+    const output = tubeFilter.getOutputData();
+    const outputPoints = output.getPoints().getData();
+    const outputNormals = output.getPointData().getNormals().getData();
+
+    expect(
+      warnings,
+      'vtkTubeFilter should not emit degenerate normal warnings'
+    ).toEqual([]);
+
+    expect(output.getPoints().getNumberOfPoints()).toBe(
+      scalars.length * numberOfSides
+    );
+    expect(outputNormals.length).toBe(3 * scalars.length * numberOfSides);
+
+    for (let i = 0; i < outputPoints.length; i += 1) {
+      expect(Number.isFinite(outputPoints[i])).toBe(true);
+    }
+
+    for (let i = 0; i < outputNormals.length; i += 3) {
+      const normalLength = Math.hypot(
+        outputNormals[i],
+        outputNormals[i + 1],
+        outputNormals[i + 2]
+      );
+      expect(Number.isFinite(normalLength)).toBe(true);
+      expect(normalLength).toBeCloseTo(1, 4);
+    }
+
+    const radiusAt = (pointIndex) => {
+      const center = centerline.slice(pointIndex * 3, pointIndex * 3 + 3);
+      const vertexOffset = pointIndex * numberOfSides * 3;
+      const vertex = outputPoints.slice(vertexOffset, vertexOffset + 3);
+      return Math.hypot(
+        vertex[0] - center[0],
+        vertex[1] - center[1],
+        vertex[2] - center[2]
+      );
+    };
+
+    const scalarRange = Math.max(...scalars) - Math.min(...scalars);
+    const expectedRadiusAt = (pointIndex) => {
+      const sFactor =
+        1 +
+        ((radiusFactor - 1) * (scalars[pointIndex] - Math.min(...scalars))) /
+          scalarRange;
+      return radius * sFactor;
+    };
+
+    expect(radiusAt(3)).toBeCloseTo(expectedRadiusAt(3), 4);
+    expect(radiusAt(4)).toBeCloseTo(expectedRadiusAt(4), 4);
+
+    const lastSegmentMidpointRadius = (radiusAt(3) + radiusAt(4)) / 2;
+    expect(lastSegmentMidpointRadius).toBeGreaterThan(0);
+  } finally {
+    setLoggerFunction('warn', originalWarn);
+  }
 });

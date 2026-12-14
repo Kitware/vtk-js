@@ -1,3 +1,5 @@
+import { vec3 } from 'gl-matrix';
+
 import macro from 'vtk.js/Sources/macros';
 import vtkCellArray from 'vtk.js/Sources/Common/Core/CellArray';
 import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
@@ -102,7 +104,7 @@ function vtkTubeFilter(publicAPI, model) {
                 vtkMath.cross(sPrev, sNext, n);
                 if (vtkMath.norm(n) > 1.0e-3) {
                   normal = n;
-                  sPrev = sNext;
+                  vec3.copy(sPrev, sNext);
                   break;
                 }
               }
@@ -173,10 +175,14 @@ function vtkTubeFilter(publicAPI, model) {
                   normals.setTuple(linePts[j], normal);
                 }
                 lastNormalId = sNextId;
-                sPrev = sNext;
+                vec3.copy(sPrev, sNext);
 
                 // compute next normal
-                normal = f1 * q + f2 * w;
+                normal = [
+                  f1 * q[0] + f2 * w[0],
+                  f1 * q[1] + f2 * w[1],
+                  f1 * q[2] + f2 * w[2],
+                ];
               }
             }
           }
