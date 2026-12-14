@@ -115,15 +115,18 @@ export interface vtkImageProperty extends vtkObject {
    * Enable label outlines and nearest-neighbor interpolation on the label
    * property. ImageMapper also requires independent components to be off
    * (the default). ImageResliceMapper supports independent label overlays.
-   * Its slice plane must align with an axis of the label grid. Oblique
-   * or curved slices, slabs and WebGPU retain their standard rendering.
+   * Its plane must align with an axis of the label grid. The smoothing
+   * footprint accounts for the in-plane spacing, including thick slices.
+   * Width is approximate at curves and junctions. More than four labels
+   * in the filter, oblique or curved slices, slabs and WebGPU use native
+   * rendering. Wider strokes inspect more neighboring cells.
    *
    * @example
    * ```js
    * const labels = actor.getProperty(1); // label overlay on input 1
    * labels.setInterpolationTypeToNearest();
    * labels.setUseLabelOutline(true);
-   * labels.setLabelOutlineSmoothing(0.79);
+   * labels.setLabelOutlineSmoothing(0.8);
    * ```
    * @param strength Smoothing strength clamped to [0, 1]. Defaults to 0 (off).
    */
@@ -165,9 +168,10 @@ export interface vtkImageProperty extends vtkObject {
    * it will be used for all the segments. If an array is provided, it indicates
    * the thickness for each segment index. For instance if you have a labelmap
    * with 3 segments (0: background 1: liver 2: tumor), you can set the thickness
-   * to [2,4] to have a thicker outline for the tumor (thickness 4). It should be
-   * noted that the thickness is in pixel and also the first array value will
-   * control the default thickness for all labels when 0 or not specified.
+   * to [2,4] to have a thicker outline for the tumor (thickness 4).
+   * ImageMapper measures thickness in screen pixels. ImageResliceMapper
+   * measures it in units of the smallest label voxel spacing. The first
+   * array value supplies the default thickness for unspecified labels.
    *
    * @param {Number | Number[]} labelOutlineThickness
    */

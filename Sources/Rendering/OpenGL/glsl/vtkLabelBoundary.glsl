@@ -7,8 +7,10 @@
 #endif
 
 // The radius fits in the six-cell interval at every subvoxel position.
-float labelFilterRadius(float strength) {
-  return mix(0.40, 2.45, strength);
+// The mapper supplies voxels per stroke unit on each in-plane axis.
+// One physical radius therefore spans fewer cells on the coarser axis.
+vec2 labelFilterRadius(float strength, vec2 unit) {
+  return mix(0.40, 2.45, strength) * unit / max(unit.x, unit.y);
 }
 
 struct LabelPlane {
@@ -17,7 +19,7 @@ struct LabelPlane {
   ivec3 v;
   ivec3 last;
   vec2 f;
-  float radius;
+  vec2 radius;
 };
 
 float readLabel(vtkLabelSampler labels, LabelPlane plane, int x, int y) {
@@ -29,69 +31,30 @@ float readLabel(vtkLabelSampler labels, LabelPlane plane, int x, int y) {
 #endif
 }
 
-// Integrate a compact parabolic kernel over voxel cells. Consecutive
-// differences of smoothstep sum to one, even between voxel centers.
-bool findLabelBoundary(vtkLabelSampler labels, LabelPlane plane,
-                       vec2 stepX, vec2 stepY, out vec2 pair, out float coverage) {
-  // A uniform 3x3 block around the nearest voxel covers more than
-  // half of even the widest kernel. Its label therefore cannot lose.
-  ivec2 c = ivec2(floor(plane.f + 0.5));
-  float first = readLabel(labels, plane, c.x, c.y);
-  vec4 axes = vec4(readLabel(labels, plane, c.x - 1, c.y),
-                   readLabel(labels, plane, c.x + 1, c.y),
-                   readLabel(labels, plane, c.x, c.y - 1),
-                   readLabel(labels, plane, c.x, c.y + 1));
-  vec4 corners = vec4(readLabel(labels, plane, c.x - 1, c.y - 1),
-                      readLabel(labels, plane, c.x + 1, c.y - 1),
-                      readLabel(labels, plane, c.x - 1, c.y + 1),
-                      readLabel(labels, plane, c.x + 1, c.y + 1));
-  if (all(equal(axes, vec4(first))) && all(equal(corners, vec4(first)))) {
-    pair = vec2(first);
-    coverage = 1.0;
-    return true;
-  }
+struct LabelBoundary {
+  vec2 pair;
+  float coverage;
+  // Fraction covered by other labels, or -1 for the uniform 3x3 shortcut.
+  float area;
+  vec2 radius;
+  vec2 normal;
+};
 
-  // Build a palette only near edges. Crowded junctions with more than
-  // four distinct labels retain the native outline.
-  float tile[36];
-  vec4 tags = vec4(first);
-  int count = 1;
-  for (int i = 0; i < 36; ++i) {
-    float t = readLabel(labels, plane, i % 6 - 2, i / 6 - 2);
-    tile[i] = t;
-    if (all(notEqual(tags, vec4(t)))) {
-      if (count == 4) return false;
-      tags[count] = t;
-      ++count;
-    }
-  }
+// A uniform 3x3 block always decides the winner, but at low zoom another
+// label can contribute to antialiasing. Bound both the winning margin
+// and the screen gradient before skipping the rest of the filter.
+bool solidLabel(vec2 radius, vec2 dx, vec2 dy) {
+  if (max(radius.x, radius.y) <= 1.0) return true;
+  vec2 mass = smoothstep(-radius, radius, vec2(1.0))
+            - smoothstep(-radius, radius, vec2(-2.0));
+  vec2 slope = 1.5 / radius;
+  float aa = 0.68 * length(vec2(dot(slope, abs(dx)), dot(slope, abs(dy))));
+  return 2.0 * mass.x * mass.y - 1.0 >= aa;
+}
 
-  vec2 f = plane.f;
-
-  // Reduce the footprint near one-voxel lines, holes and isolated points.
-  // The four nearest cells own this pixel. Taper protection to zero
-  // before a cell leaves this group, with full support across its face.
-  float protect = 0.0;
-  for (int j = 0; j < 4; ++j) {
-    ivec2 offset = ivec2(j % 2, j / 2);
-    int k = 14 + offset.x + 6 * offset.y; // (2, 2) in the 6x6 tile
-    float a = tile[k];
-    // A single tip on top of a wide region is a stair step. Preserve
-    // isolated points, holes and narrow runs without sharpening those tips.
-    bvec4 same = equal(vec4(a), vec4(tile[k-1], tile[k+1], tile[k-6], tile[k+6]));
-    bool thinX = !any(same.xy);
-    bool thinY = !any(same.zw);
-    bvec4 diagonals = equal(vec4(a), vec4(tile[k-7], tile[k-5], tile[k+5], tile[k+7]));
-    bool tipX = (same.x && all(diagonals.xz)) || (same.y && all(diagonals.yw));
-    bool tipY = (same.z && all(diagonals.xy)) || (same.w && all(diagonals.zw));
-    if ((thinX && !tipY) || (thinY && !tipX)) {
-      vec2 d = abs(vec2(offset) - f);
-      protect = max(protect, 1.0 - smoothstep(0.5, 1.0, max(d.x, d.y)));
-    }
-  }
-
-  float radius = mix(plane.radius, min(plane.radius, 0.74), protect);
-  vec2 w[6], dw[6];
+// Integrate the compact parabolic kernel over whole voxel cells. The
+// weights in each direction sum to one at every subvoxel position.
+void labelWeights(vec2 f, vec2 radius, out vec2 w[6], out vec2 dw[6]) {
   vec2 previous = vec2(0.0), previousD = vec2(0.0);
   for (int i = 0; i < 6; ++i) {
     vec2 x = clamp((vec2(float(i) - 1.5) - f) * (0.5 / radius) + 0.5, 0.0, 1.0);
@@ -102,17 +65,98 @@ bool findLabelBoundary(vtkLabelSampler labels, LabelPlane plane,
     previous = s;
     previousD = ds;
   }
+}
 
+bool findLabelBoundary(vtkLabelSampler labels, LabelPlane plane,
+                       vec2 stepX, vec2 stepY, out LabelBoundary edge) {
+  vec2 f = plane.f;
+  ivec2 c = ivec2(floor(f + 0.5));
+  float first = readLabel(labels, plane, c.x, c.y);
+  // Each row also carries its adjacent middle-row sample in w.
+  vec4 row0 = vec4(readLabel(labels, plane, c.x - 1, c.y - 1), readLabel(labels, plane, c.x, c.y - 1),
+                     readLabel(labels, plane, c.x + 1, c.y - 1), readLabel(labels, plane, c.x - 1, c.y));
+  vec4 row2 = vec4(readLabel(labels, plane, c.x - 1, c.y + 1), readLabel(labels, plane, c.x, c.y + 1),
+                     readLabel(labels, plane, c.x + 1, c.y + 1), readLabel(labels, plane, c.x + 1, c.y));
+  bool uniformBlock = all(equal(row0, vec4(first))) && all(equal(row2, vec4(first)));
+  if (uniformBlock && solidLabel(plane.radius, stepX, stepY)) {
+    edge = LabelBoundary(vec2(first), 1.0, -1.0, plane.radius, vec2(0.0));
+    return true;
+  }
+  // Complete the 4x4 core with seven additional reads.
+  float tile[16];
+  int center = 5 + c.x + 4 * c.y;
+  tile[center] = first;
+  tile[center - 1] = row0.w;
+  tile[center + 1] = row2.w;
+  for (int j = 0; j < 3; ++j) {
+    tile[center + j - 5] = row0[j];
+    tile[center + j + 3] = row2[j];
+  }
+  ivec2 corner = 3 * (ivec2(1) - c);
+  for (int i = 0; i < 4; ++i) {
+    tile[4 * corner.y + i] = readLabel(labels, plane, i - 1, corner.y - 1);
+    if (i != corner.y) {
+      tile[4 * i + corner.x] = readLabel(labels, plane, corner.x - 1, i - 1);
+    }
+  }
+
+  // Reduce the footprint near one-voxel lines, holes and isolated points.
+  // The four nearest cells own this pixel. Taper protection to zero
+  // before a cell leaves this group, with full support across its face.
+  float protect = 0.0;
+  for (int j = 0; j < 4; ++j) {
+    ivec2 offset = ivec2(j % 2, j / 2);
+    int k = 5 + offset.x + 4 * offset.y;
+    float a = tile[k];
+    // A single tip on top of a wide region is a stair step. Preserve
+    // isolated points, holes and narrow runs without sharpening those tips.
+    bvec4 same = equal(vec4(a), vec4(tile[k - 1], tile[k + 1], tile[k - 4], tile[k + 4]));
+    bool thinX = !any(same.xy);
+    bool thinY = !any(same.zw);
+    bvec4 diagonals = equal(vec4(a), vec4(tile[k - 5], tile[k - 3], tile[k + 3], tile[k + 5]));
+    bool tipX = (same.x && all(diagonals.xz)) || (same.y && all(diagonals.yw));
+    bool tipY = (same.z && all(diagonals.xy)) || (same.w && all(diagonals.zw));
+    if ((thinX && !tipY) || (thinY && !tipX)) {
+      vec2 d = abs(vec2(offset) - f);
+      protect = max(protect, 1.0 - smoothstep(0.5, 1.0, max(d.x, d.y)));
+    }
+  }
+
+  // Scale both axes together. A protected filter spans just over one
+  // cell in the fine direction and keeps the original physical aspect.
+  float maxRadius = max(plane.radius.x, plane.radius.y);
+  vec2 radius = plane.radius * mix(1.0, min(1.0, 0.56 / maxRadius), protect);
+  vec2 w[6], dw[6];
+  labelWeights(f, radius, w, dw);
+  vec4 tags = vec4(first);
+  int count = 1;
   vec4 votes = vec4(0.0), gx = vec4(0.0), gy = vec4(0.0);
+  // Ignore zero-weight samples. Only a fifth contributing label
+  // requires the native fallback at a crowded junction.
   for (int y = 0; y < 6; ++y) {
+    if (w[y].y == 0.0) continue;
     for (int x = 0; x < 6; ++x) {
-      vec4 same = vec4(equal(tags, vec4(tile[x + y * 6])));
+      if (w[x].x == 0.0) continue;
+      float t = x > 0 && x < 5 && y > 0 && y < 5
+        ? tile[x - 1 + 4 * (y - 1)] : readLabel(labels, plane, x - 2, y - 2);
+      if (all(notEqual(tags, vec4(t)))) {
+        if (count == 4) return false;
+        tags[count] = t;
+        ++count;
+      }
+      // Unused slots still contain the first ID. Leave their votes at
+      // zero until another ID claims them.
+      vec4 same = vec4(equal(tags, vec4(t))) *
+                  vec4(lessThan(ivec4(0, 1, 2, 3), ivec4(count)));
       votes += same * (w[x].x * w[y].y);
       gx += same * (dw[x].x * w[y].y);
       gy += same * (w[x].x * dw[y].y);
     }
   }
-
+  if (count == 1) {
+    edge = LabelBoundary(vec2(first), 1.0, 0.0, radius, vec2(0.0));
+    return true;
+  }
   int best = 0, next = 1;
   if (votes.y > votes.x) { best = 1; next = 0; }
   for (int i = 2; i < 4; ++i) {
@@ -121,91 +165,137 @@ bool findLabelBoundary(vtkLabelSampler labels, LabelPlane plane,
     else if (votes[i] > votes[next]) { next = i; }
   }
 
-  pair = vec2(tags[best], tags[next]);
   vec2 gradient = vec2(gx[best] - gx[next], gy[best] - gy[next]);
-  float aa = 0.68 * length(vec2(dot(gradient, stepX), dot(gradient, stepY)));
-  aa = max(aa, 1e-6);
-  coverage = smoothstep(-aa, aa, votes[best] - votes[next]);
+  float aa = max(1e-6, 0.68 * length(vec2(dot(gradient, stepX), dot(gradient, stepY))));
+  float coverage = smoothstep(-aa, aa, votes[best] - votes[next]);
+  edge = LabelBoundary(vec2(tags[best], tags[next]), coverage, 1.0 - votes[best], radius, -gradient);
   return true;
 }
 
-// Use coverage for the inside of the stroke as well. The response at a
-// straight edge displaced by 'width' is known analytically. This avoids
-// extrapolating a local gradient across several voxels of constant label.
-float labelStroke(vtkLabelSampler labels, LabelPlane plane, float value,
-                  float width, vec2 unit, float pixel) {
-  if (width == 0.0) return 0.0;
-#ifdef vtkImageLabelOutlineOn
-  // Bound the work when a screen pixel spans many voxels. Anchor
-  // the coarser sampling grid to the image while panning.
-  ivec2 stride = max(ivec2(floor(unit)), ivec2(1));
-  plane.u *= stride.x;
-  plane.v *= stride.y;
-  ivec2 offset = ivec2(mod(vec2(plane.base.xy), vec2(stride)));
-  plane.base.xy -= offset;
-  plane.f = (plane.f + vec2(offset)) / vec2(stride);
-  unit /= vec2(stride);
-#endif
-  // Keep the inner transition within the kernel even for wide strokes.
-  float r = max(width + 0.6, plane.radius / max(unit.x, unit.y));
-  vec2 radius = r * unit;
-  vec2 aa = vec2(width + 0.68 * pixel, width - 0.68 * pixel);
-  vec2 threshold = smoothstep(vec2(-r), vec2(r), -aa);
-
-  // Separable integration. Stop once the uncovered area guarantees a
-  // solid stroke. No temporary mask or distance texture is required.
-  ivec2 low = ivec2(floor(plane.f - radius + 0.5));
-  ivec2 high = ivec2(floor(plane.f + radius + 0.5));
-  vec2 inv = 0.5 / radius;
-  float closest = 1e10;
-  ivec2 cell = ivec2(0);
-  float area = 0.0, prevY = 0.0;
-  for (int y = low.y; y <= high.y; ++y) {
-    float cy = smoothstep(0.0, 1.0, (float(y) + 0.5 - plane.f.y) * inv.y + 0.5);
-    float line = 0.0, prevX = 0.0;
-    // Process four columns at a time. Taps beyond the last cell
-    // have zero weight because the cumulative function saturates.
-    for (int x = low.x; x <= high.x; x += 4) {
-      vec4 xs = vec4(0.5, 1.5, 2.5, 3.5) + float(x) - plane.f.x;
-      vec4 cx = smoothstep(vec4(0.0), vec4(1.0), xs * inv.x + 0.5);
-      vec4 taps = vec4(readLabel(labels, plane, x, y), readLabel(labels, plane, x + 1, y),
-                       readLabel(labels, plane, x + 2, y), readLabel(labels, plane, x + 3, y));
-      bvec4 other = notEqual(taps, vec4(value));
-      line += dot(cx - vec4(prevX, cx.xyz), vec4(other));
-      // Keep the nearest opposing sample for the isolated-point case.
-      if (any(other)) {
-        vec4 dx = (xs - 0.5) / unit.x;
-        float dy = (float(y) - plane.f.y) / unit.y;
-        vec4 d2 = mix(vec4(1e10), dx * dx + dy * dy, other);
-        int left = d2.x < d2.y ? 0 : 1;
-        int right = d2.z < d2.w ? 2 : 3;
-        int i = d2[left] < d2[right] ? left : right;
-        if (d2[i] < closest) {
-          closest = d2[i];
-          cell = ivec2(x + i, y);
-        }
-      }
-      prevX = cx.w;
-    }
-    area += (cy - prevY) * line;
-    if (area >= threshold.y) return 1.0;
-    prevY = cy;
-  }
-  float stroke = smoothstep(threshold.x, threshold.y, area);
-  // An isolated voxel has too little area to cross the half-plane
-  // threshold. Give it a round rim. Do not use distances to raw voxel
-  // corners on continuous boundaries, where they reintroduce steps.
+// Test the same reconstructed contour at the requested inward offset.
+// A local vote can saturate far from a boundary. Only search for a
+// direction if the pixel is outside the small filter's useful range.
+float labelStroke(vtkLabelSampler labels, LabelPlane plane, LabelBoundary edge,
+                  float value, float width, vec2 unit, float pixel) {
+  if (width <= 0.0) return 0.0;
   float margin = 0.68 * pixel;
-  float reach = width + 0.5 / max(unit.x, unit.y);
-  if (closest < (reach + margin) * (reach + margin)) {
-    vec4 neighbors = vec4(readLabel(labels, plane, cell.x - 1, cell.y),
-                          readLabel(labels, plane, cell.x + 1, cell.y),
-                          readLabel(labels, plane, cell.x, cell.y - 1),
-                          readLabel(labels, plane, cell.x, cell.y + 1));
-    if (all(equal(neighbors, vec4(value)))) {
-      stroke = max(stroke, 1.0 - smoothstep(reach - margin, reach + margin, sqrt(closest)));
+  float spacing = 1.0 / max(unit.x, unit.y);
+  float support = max(edge.radius.x, edge.radius.y) * spacing;
+  // The nearest different cell outside a uniform 3x3 is at least a
+  // voxel away. Skip a second search if the entire filter fits inside.
+  if (edge.area < 0.0 && width + margin + support <= spacing) return 0.0;
+  // For narrow, well-resolved strokes the outer filter already spans
+  // both edges. Its half-plane response gives the inside transition.
+  if (edge.area > 0.0 && width + margin <= 0.5 * spacing && support > spacing) {
+    vec2 t = smoothstep(vec2(-support), vec2(support), -width + vec2(-margin, margin));
+    return smoothstep(t.x, t.y, edge.area);
+  }
+
+  vec2 dir = edge.normal * unit;
+  if (edge.area <= 0.0 || width + margin > 0.5 * spacing || dot(dir, dir) < 1e-10) {
+    vec2 pitch = unit;
+    LabelPlane search = plane;
+#ifdef vtkImageLabelOutlineOn
+    // At minification anchor the coarser search grid to the image.
+    // The final contour evaluation still uses the original label grid.
+    ivec2 stride = max(ivec2(floor(unit)), ivec2(1));
+    search.u *= stride.x;
+    search.v *= stride.y;
+    ivec2 offset = ivec2(mod(vec2(plane.base.xy), vec2(stride)));
+    search.base.xy -= offset;
+    search.f = (plane.f + vec2(offset)) / vec2(stride);
+    pitch /= vec2(stride);
+#endif
+    // Integrate directions towards different cells in a disc. Include
+    // one extra sample to estimate the direction at the inner edge.
+    float r = width + min(margin, width) + 1.0 / max(pitch.x, pitch.y);
+    vec2 radius = r * pitch;
+    ivec2 low = ivec2(floor(search.f - radius + 0.5));
+    ivec2 high = ivec2(floor(search.f + radius + 0.5));
+    float best = r * r;
+    vec2 nearest = vec2(0.0);
+    ivec2 cell = ivec2(0);
+    dir = vec2(0.0);
+    for (int y = low.y; y <= high.y; ++y) {
+      float dy = float(y) - search.f.y;
+      dy = (dy - clamp(dy, -0.5, 0.5)) / pitch.y;
+      // Skip the corners of the box. Four adjacent fetches share one
+      // vertical distance and the same in-plane basis.
+      int reach = int(ceil(pitch.x * sqrt(max(0.0, r * r - dy * dy)) + 0.5));
+      for (int x = max(low.x, -reach); x <= min(high.x, reach + 1); x += 4) {
+        vec4 samples = vec4(readLabel(labels, search, x, y), readLabel(labels, search, x + 1, y),
+                            readLabel(labels, search, x + 2, y), readLabel(labels, search, x + 3, y));
+        bvec4 other = notEqual(samples, vec4(value));
+        if (!any(other)) continue;
+        vec4 dx = float(x) + vec4(0., 1., 2., 3.) - search.f.x;
+        dx = (dx - clamp(dx, -0.5, 0.5)) / pitch.x;
+        vec4 d2 = mix(vec4(r * r), dx * dx + dy * dy, other);
+        int a = d2.x < d2.y ? 0 : 1;
+        int b = d2.z < d2.w ? 2 : 3;
+        int index = d2[a] < d2[b] ? a : b;
+        if (d2[index] < best) {
+          nearest = vec2(dx[index], dy);
+          cell = ivec2(x + index, y);
+          best = d2[index];
+          if (sqrt(best) < width - margin - spacing) return 1.0;
+        }
+        vec4 weights = max(vec4(0.0), 1.0 - d2 / (r * r));
+        dir += vec2(dot(weights, dx), dot(weights, vec4(dy)));
+      }
+    }
+    if (best >= r * r) return 0.0;
+    // The projection can cross both sides of a one-cell gap. Measure
+    // from the center line of a narrow run, rounding its end caps.
+    ivec2 c = cell;
+    vec2 shift = vec2(c) - search.f;
+    vec4 adjacent = vec4(readLabel(labels, search, c.x - 1, c.y),
+                         readLabel(labels, search, c.x + 1, c.y),
+                         readLabel(labels, search, c.x, c.y - 1),
+                         readLabel(labels, search, c.x, c.y + 1));
+    bvec4 same = equal(adjacent, vec4(value));
+    bool thinX = all(same.xy);
+    bool thinY = all(same.zw);
+    if (thinX || thinY) {
+      vec2 bound = clamp(shift, -0.5 * vec2(not(same.yw)), 0.5 * vec2(not(same.xz)));
+      vec2 inset = 0.5 * (1.0 - pitch / max(pitch.x, pitch.y));
+      vec2 d = (shift - clamp(shift, min(bound, -inset), max(bound, inset))) / pitch;
+      return 1.0 - smoothstep(width - margin, width + margin, length(d) - 0.5 * spacing);
+    }
+    // Use the local normal within the filter. Further inside, opposing
+    // samples estimate the normal. If two sides cancel, follow the closest.
+    if (width <= 0.65 * support && edge.area > 0.0 && length(edge.normal) > 1e-5) {
+      dir = edge.normal * unit;
+    } else if (dot(dir, nearest) < 0.45 * length(dir) * sqrt(best)) {
+      dir = nearest;
     }
   }
-  return stroke;
+  if (dot(dir, dir) < 1e-10) return 1.0;
+  vec2 probe = plane.f + normalize(dir) * unit * width;
+
+  // At the inner edge the current label competes with all other IDs.
+  // Reuse the same cell weights at the offset point. Project the local
+  // derivative onto a pixel to antialias the inside transition.
+  ivec2 base = ivec2(floor(probe));
+  vec2 f = fract(probe);
+  vec2 w[6], dw[6];
+  labelWeights(f, edge.radius, w, dw);
+  float vote = 0.0;
+  vec2 gradient = vec2(0.0);
+  for (int y = 0; y < 6; ++y) {
+    if (w[y].y == 0.0) continue;
+    float row = 0.0;
+    float dx = 0.0;
+    for (int x = 0; x < 6; ++x) {
+      if (w[x].x == 0.0) continue;
+      if (readLabel(labels, plane, base.x + x - 2, base.y + y - 2) == value) {
+        row += w[x].x;
+        dx += dw[x].x;
+      }
+    }
+    vote += row * w[y].y;
+    gradient += vec2(dx * w[y].y, row * dw[y].y);
+  }
+  float aa = max(1e-6, margin * length(gradient * unit));
+  return 1.0 - smoothstep(0.5 - aa, 0.5 + aa, vote);
 }
 #undef vtkLabelSampler

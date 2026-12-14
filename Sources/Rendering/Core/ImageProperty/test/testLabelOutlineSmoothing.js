@@ -36,13 +36,14 @@ function fillDisc(values, radius) {
   }
 }
 
-function scene(gc, mode, ArrayType, depth = 3) {
+function scene(gc, mode, ArrayType, depth = 3, gridSize = size) {
+  const sidePixels = gridSize * (pixels / size);
   const { renderer, renderWindow, view } = createTrackedRenderView(gc);
-  view.setSize(pixels, pixels);
+  view.setSize(sidePixels, sidePixels);
   const gl = view.getContext();
   const makeImage = (values) => {
     const image = gc.registerResource(vtkImageData.newInstance());
-    image.setDimensions(size, size, depth);
+    image.setDimensions(gridSize, gridSize, depth);
     image
       .getPointData()
       .setScalars(gc.registerResource(vtkDataArray.newInstance({ values })));
@@ -50,15 +51,15 @@ function scene(gc, mode, ArrayType, depth = 3) {
   };
   // Two labels meet on a staircase. A single red voxel is isolated at
   // the center. The green label (2) must never appear between 1 and 3.
-  const values = new ArrayType(size * size * depth);
+  const values = new ArrayType(gridSize * gridSize * depth);
   for (let k = 0; k < depth; ++k) {
-    const start = size * size * k;
+    const start = gridSize * gridSize * k;
     for (let y = 2; y < 9; ++y) {
       for (let x = 2; x < 9; ++x) {
-        values[start + x + size * y] = x > y ? 1 : 3;
+        values[start + x + gridSize * y] = x > y ? 1 : 3;
       }
     }
-    values[start + 10 + 10 * size] = 1;
+    values[start + 10 + 10 * gridSize] = 1;
   }
   const overlay = mode === 'overlay';
   const mapper = gc.registerResource(
@@ -115,13 +116,21 @@ function scene(gc, mode, ArrayType, depth = 3) {
   renderer.addActor(actor);
   renderer.getActiveCamera().setParallelProjection(true);
   renderer.resetCamera();
-  renderer.getActiveCamera().setParallelScale(size / 2);
+  renderer.getActiveCamera().setParallelScale(gridSize / 2);
 
   function draw(strength) {
     property.setLabelOutlineSmoothing(strength);
     renderWindow.render();
-    const rgba = new Uint8Array(pixels * pixels * 4);
-    gl.readPixels(0, 0, pixels, pixels, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+    const rgba = new Uint8Array(sidePixels * sidePixels * 4);
+    gl.readPixels(
+      0,
+      0,
+      sidePixels,
+      sidePixels,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      rgba
+    );
     expect(gl.getError()).toBe(gl.NO_ERROR);
     return rgba;
   }
@@ -607,6 +616,245 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
         }
       }
     }
+    gc.releaseResources();
+  }
+);
+
+// Use a wide field so the largest diagonal stroke stays away from the
+// cropped image borders. Ten screen pixels correspond to one fine voxel.
+const grid = 65;
+const side = 10 * grid;
+const mid = (grid - 1) / 2;
+const center = side / 2;
+const sample = (rgba, x, y) => rgba[4 * (x + side * y)];
+const halfway = 153; // between 20% fill and opaque red
+
+function maskScene(gc, mode, depth = 3) {
+  const sc = scene(gc, mode, Uint8Array, depth, grid);
+  opaqueOutline(sc.property);
+  sc.plane.setOrigin(mid, mid, 1);
+  sc.renderer.resetCamera();
+  sc.renderer.getActiveCamera().setParallelScale(grid / 2);
+  sc.setMask = (predicate) => {
+    for (let i = 0; i < sc.values.length; ++i) {
+      const x = (i % grid) - mid;
+      const y = (Math.floor(i / grid) % grid) - mid;
+      const z = Math.floor(i / (grid * grid)) - mid;
+      sc.values[i] = predicate(x, y, z) ? 1 : 0;
+    }
+    sc.labels.getPointData().getScalars().dataChange();
+  };
+  return sc;
+}
+
+it.skipIf(__VTK_TEST_NO_WEBGL__).each(['reslice', 'overlay'])(
+  'preserves the complete rim of short %s holes at high smoothing',
+  (mode) => {
+    const gc = testUtils.createGarbageCollector();
+    const { setMask, draw } = maskScene(gc, mode);
+    const widths = [1, 2, 3, 4];
+    setMask(
+      (x, y) =>
+        !widths.some(
+          (n, i) => y === 0 && x >= i * 11 - 17 && x < i * 11 - 17 + n
+        )
+    );
+    for (const strength of [0.8, 1]) {
+      const rgba = draw(strength);
+      widths.forEach((n, i) => {
+        const left = (mid + i * 11 - 17) * 10;
+        const right = left + n * 10;
+        // Check the opening and both long edges from end to end.
+        for (let x = left + 2; x < right - 2; ++x) {
+          expect(sample(rgba, x, center)).toBeLessThan(20);
+          for (const y of [center - 9, center + 9]) {
+            expect(sample(rgba, x, y)).toBeGreaterThan(200);
+          }
+        }
+        for (let x = left - 5; x < right + 5; ++x) {
+          expect(sample(rgba, x, center + 9)).toBeGreaterThan(150);
+        }
+        for (const x of [left - 5, right + 5]) {
+          expect(sample(rgba, x, center)).toBeGreaterThan(200);
+        }
+        expect(sample(rgba, left - 20, center)).toBeLessThan(80);
+      });
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__).each(['coronal', 'sagittal'])(
+  'keeps a continuous stroke across a thick-slice %s step',
+  (view) => {
+    const gc = testUtils.createGarbageCollector();
+    const { setMask, labels, draw, plane, renderer } = maskScene(
+      gc,
+      'reslice',
+      grid
+    );
+    labels.setSpacing(0.5, 0.5, 5);
+    const camera = renderer.getActiveCamera();
+    const coronal = view === 'coronal';
+    const axis = coronal ? 1 : 0;
+    const normal = coronal ? [0, -1, 0] : [1, 0, 0];
+    plane.setNormal(...normal);
+    camera.setViewUp(0, 0, 1);
+    camera.setParallelScale(grid * 0.25);
+    for (const jump of [1, 2]) {
+      setMask((x, y, z) => z >= ((coronal ? x : y) < 0 ? 0 : jump));
+      const focus = [mid - 0.5, mid - 0.5, mid + 0.5 * (jump - 1)];
+      focus[axis] = mid;
+      const origin = labels.indexToWorld(focus);
+      plane.setOrigin(...origin);
+      camera.setFocalPoint(...origin);
+      camera.setPosition(...origin.map((p, i) => p + 400 * normal[i]));
+      renderer.resetCameraClippingRange();
+      for (const strength of [0.8, 1]) {
+        const rgba = draw(strength);
+        // Each scan line must cross the rim above half contrast. Check both
+        // directions so a hairline connecting two flat bands cannot pass.
+        const runs = (a, vertical) => {
+          let count = 0;
+          for (let b = center - 150; b < center + 150; ++b) {
+            if ((vertical ? sample(rgba, a, b) : sample(rgba, b, a)) >= halfway)
+              ++count;
+          }
+          return count;
+        };
+        for (let i = -70; i <= 70; ++i) {
+          expect(runs(center + i, true)).toBeGreaterThan(6);
+        }
+        for (let i = -20; i <= 20; ++i) {
+          expect(runs(center + i, false)).toBeGreaterThanOrEqual(9);
+          expect(runs(center + i, false)).toBeLessThanOrEqual(11);
+        }
+      }
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'measures diagonal width perpendicular to the smoothed boundary',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { property, draw, setMask } = maskScene(gc, 'reslice');
+    setMask((x, y) => x + y >= 0);
+    for (const width of [1, 3, 5, 10]) {
+      property.setLabelOutlineThickness([width]);
+      for (const strength of [0.8, 1]) {
+        const rgba = draw(strength);
+        let total = 0;
+        for (let x = center - 30; x < center + 30; ++x) {
+          for (let y = 175; y < 510; ++y) {
+            if (sample(rgba, x, y) >= halfway) ++total;
+          }
+        }
+        const thickness = total / (60 * 10 * Math.SQRT2);
+        expect(Math.abs(thickness - width)).toBeLessThan(0.12);
+      }
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps coverage continuous when leaving a uniform 3x3 block',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { labels, setMask, draw, property, renderer } = maskScene(
+      gc,
+      'reslice'
+    );
+    setMask((x, y) => Math.abs(x) <= 1 && Math.abs(y) <= 1);
+    property.getPiecewiseFunction().addPoint(1, 1);
+    property.setLabelOutlineThickness([0]);
+    const camera = renderer.getActiveCamera();
+    for (const pitch of [1, 1.5, 2]) {
+      camera.setParallelScale(center * pitch);
+      const at = (offset) => {
+        const c = mid + offset - 0.5 * pitch;
+        const focus = labels.indexToWorld([c, c, 1]);
+        camera.setFocalPoint(...focus);
+        camera.setPosition(focus[0], focus[1], focus[2] + 250);
+        renderer.resetCameraClippingRange();
+        return sample(draw(1), center, center);
+      };
+      expect(Math.abs(at(0.495) - at(0.505))).toBeLessThan(5);
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps every radial section of a disc continuous',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { setMask, draw, property } = maskScene(gc, 'reslice');
+    setMask((x, y) => x * x + y * y <= 144);
+    for (const width of [1, 3, 5]) {
+      property.setLabelOutlineThickness([width]);
+      for (const strength of [0.8, 1]) {
+        const rgba = draw(strength);
+        let min = Infinity,
+          max = 0,
+          gaps = 0;
+        for (let i = 0; i < 720; i++) {
+          const a = (Math.PI * i) / 360;
+          let count = 0,
+            inside = false,
+            runs = 0;
+          for (let r = 50; r < 140; ++r) {
+            const x = Math.floor(center + Math.cos(a) * r);
+            const y = Math.floor(center + Math.sin(a) * r);
+            const hit = sample(rgba, x, y) >= halfway;
+            if (hit && !inside) ++runs;
+            if (hit) ++count;
+            inside = hit;
+          }
+          if (runs !== 1) ++gaps;
+          min = Math.min(min, count);
+          max = Math.max(max, count);
+        }
+        const context = 'width ' + width + ', smoothing ' + strength;
+        expect(gaps, context).toBe(0);
+        expect(min, context).toBeGreaterThanOrEqual(10 * width - 2);
+        expect(max, context).toBeLessThanOrEqual(10 * width + 2);
+      }
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'ignores a fifth label outside the smoothing footprint',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { draw, labels, values } = scene(gc, 'reslice', Uint8Array);
+    const offset = size * size;
+    for (let y = 0; y < size; ++y) {
+      for (let x = 0; x < size; ++x) {
+        values[offset + x + y * size] = x > y ? 1 : 3;
+      }
+    }
+    const windowRed = (rgba) => {
+      const result = [];
+      for (let y = 101; y < 109; ++y) {
+        for (let x = 101; x < 109; ++x) {
+          result.push(red(rgba, x, y));
+        }
+      }
+      return result;
+    };
+    const reference = windowRed(draw(0.2));
+    expect(reference).not.toEqual(windowRed(draw(0)));
+    // Inside the six-cell tile, but outside the 0.81-voxel kernel.
+    values[offset + 8 + 8 * size] = 0;
+    values[offset + 8 + 12 * size] = 2;
+    values[offset + 12 + 8 * size] = 4;
+    labels.getPointData().getScalars().dataChange();
+    expect(windowRed(draw(0.2))).toEqual(reference);
     gc.releaseResources();
   }
 );

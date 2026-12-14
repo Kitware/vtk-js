@@ -18,10 +18,6 @@ function vtkImageProperty(publicAPI, model) {
   // Set our className
   model.classHierarchy.push('vtkImageProperty');
 
-  const setSmoothing = publicAPI.setLabelOutlineSmoothing;
-  publicAPI.setLabelOutlineSmoothing = (strength) =>
-    setSmoothing(clampSmoothing(strength));
-
   // A producer can either replace the full dirty list or queue each dab.
   // Copy the bounds since a brush may reuse the same array on every move.
   const setExtents = publicAPI.setUpdatedExtents;
@@ -65,6 +61,10 @@ function vtkImageProperty(publicAPI, model) {
 
     return mTime;
   };
+
+  const setSmoothing = publicAPI.setLabelOutlineSmoothing;
+  publicAPI.setLabelOutlineSmoothing = (strength) =>
+    setSmoothing(clampSmoothing(strength));
 
   // Set the color of a volume to an RGB transfer function
   publicAPI.setRGBTransferFunction = (index = 0, func = null) => {
