@@ -1,17 +1,21 @@
 // Optional planar reslice path. One scalar texture contains integer labels.
 // 'info' packs label scale, offset, lookup row and component weight.
 // 'transfer' packs the color and opacity scales and shifts.
-vec4 resliceLabelInk(float sampleValue, float distancePx, float unitPx, float row,
+vec4 resliceLabelInk(highp sampler3D labels, LabelPlane plane, float sampleValue,
+                     vec2 unit, float pixel, float row, bool second,
                      vec4 info, vec4 transfer) {
   float id = round(sampleValue * info.x + info.y);
   if (id < 0.5) return vec4(0.0);
   vec2 key = vec2((id - 0.5) / labelOutlineTextureWidth, row);
-  float width = round(texture2D(labelOutlineThicknessTexture, key).r * 255.0) * unitPx;
+  float width = round(texture2D(labelOutlineThicknessTexture, key).r * 255.0);
   float edge = texture2D(labelOutlineOpacityTexture, key).r;
   vec2 pos = sampleValue * transfer.xz + transfer.yw;
   vec3 rgb = texture2D(colorTexture1, vec2(pos.x, info.z)).rgb;
   float fill = info.w * texture2D(pwfTexture1, vec2(pos.y, info.z)).r * opacity;
-  float a = width > 0.0 ? mix(edge, fill, smoothstep(width-0.6, width+0.6, distancePx)) : fill;
+  // The second label only contributes at the shared boundary.
+  float stroke = second ? step(0.5, width)
+                        : labelStroke(labels, plane, sampleValue, width, unit, pixel);
+  float a = mix(fill, edge, stroke);
   return vec4(rgb * a, a);
 }
 
@@ -37,31 +41,19 @@ bool compositeSmoothLabel(highp sampler3D labels, vec3 tc, vec3 tcDx, vec3 tcDy,
   vec2 stepX = vec2(dx[a],dx[b]);
   vec2 stepY = vec2(dy[a],dy[b]);
 
-  float tile[36];
-  for (int i = 0; i < 36; ++i) {
-    ivec3 offset = u * (i % 6 - 2) + v * (i / 6 - 2);
-    ivec3 at = base + offset;
-    tile[i] = texelFetch(labels, clamp(at, ivec3(0), dims - 1), 0).r;
-  }
-  vec2 labelsAtEdge, grad;
-  float difference;
-  if (!findLabelBoundary(tile, f, strength, labelsAtEdge, difference, grad)) {
-    return false;
-  }
+  LabelPlane plane = LabelPlane(base, u, v, dims - 1, f, labelFilterRadius(strength));
+  vec2 pair;
+  float coverage;
+  if (!findLabelBoundary(labels, plane, stepX, stepY, pair, coverage)) return false;
 
-  vec4 ink;
-  if (labelsAtEdge.x == labelsAtEdge.y) {
-    ink = resliceLabelInk(labelsAtEdge.x, 1e5, 1.0, row, info, transfer);
-  } else {
-    float slope = length(vec2(dot(grad, stepX), dot(grad, stepY)));
-    float dist = difference / max(slope, 1e-7);
-    // As in the native reslice shader, thickness is expressed in units
-    // of the smallest label spacing. Use screen pixels for antialiasing.
-    vec3 unitStep = basis * vec3(dims);
-    float unitPx = length(grad * vec2(unitStep[a],unitStep[b])) / max(slope, 1e-7);
-    float coverage = smoothstep(-0.68, 0.68, dist);
-    ink = mix(resliceLabelInk(labelsAtEdge.y, 0.0, unitPx, row, info, transfer),
-              resliceLabelInk(labelsAtEdge.x, dist, unitPx, row, info, transfer), coverage);
+  // Width is in units of the smallest label spacing.
+  vec3 unitStep = basis * vec3(dims);
+  vec2 unit = vec2(unitStep[a], unitStep[b]);
+  float pixel = max(length(stepX / unit), length(stepY / unit));
+  vec4 ink = resliceLabelInk(labels, plane, pair.x, unit, pixel, row, false, info, transfer);
+  if (coverage < 1.0) {
+    vec4 other = resliceLabelInk(labels, plane, pair.y, unit, pixel, row, true, info, transfer);
+    ink = mix(other, ink, coverage);
   }
   composite.rgb = composite.rgb * (1.0 - ink.a) + ink.rgb;
   composite.a = max(composite.a, ink.a);
