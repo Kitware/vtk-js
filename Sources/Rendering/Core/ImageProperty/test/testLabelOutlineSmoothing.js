@@ -858,3 +858,85 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     gc.releaseResources();
   }
 );
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps the full interior of three thin coronal bands opaque',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { values, labels, property, plane, renderer, draw } = maskScene(
+      gc,
+      'reslice',
+      grid
+    );
+    values.fill(0);
+    // The fill is faint, so an incorrect switch from stroke to fill
+    // remains visible even if the label ID and band height are correct.
+    property.getPiecewiseFunction().addPoint(2, 0.2);
+    for (let z = mid - 1; z <= mid + 1; ++z) {
+      const start = z * grid * grid;
+      values.fill(z === mid ? 2 : 1, start, start + grid * grid);
+    }
+    labels.setSpacing(1.51, 1.51, 2);
+    const [x, y, z] = labels.indexToWorld([mid, mid, mid]);
+    plane.setOrigin(x, y, z);
+    plane.setNormal(0, -1, 0);
+    const camera = renderer.getActiveCamera();
+    camera.setViewUp(0, 0, 1);
+    camera.setFocalPoint(x, y, z);
+    camera.setPosition(x, y - 100, z);
+    const band = 48;
+    camera.setParallelScale(side / band);
+    renderer.resetCameraClippingRange();
+    for (const strength of [0.2, 0.4, 0.6, 0.8, 1]) {
+      const rgba = draw(strength);
+      for (const layer of [-1, 0, 1]) {
+        const row = center + layer * band;
+        let minimum = 255;
+        for (let j = row - band / 2 + 2; j < row + band / 2 - 2; ++j) {
+          for (let i = center - 200; i < center + 200; ++i) {
+            const channel = layer === 0 ? 1 : 0;
+            minimum = Math.min(minimum, rgba[4 * (i + side * j) + channel]);
+          }
+        }
+        expect(
+          minimum,
+          `layer ${layer}, smoothing ${strength}`
+        ).toBeGreaterThan(240);
+      }
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps the inner edge of a magnified disc continuous at tile boundaries',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { draw, setMask, renderer } = maskScene(gc, 'reslice');
+    setMask((x, y) => x * x + y * y <= 64);
+    const zoom = 21;
+    renderer.getActiveCamera().setParallelScale(side / (2 * zoom));
+    for (const strength of [0.2, 0.4, 0.6, 0.8, 1]) {
+      const rgba = draw(strength);
+      // Every column across the top arc crosses a single connected stroke.
+      let split = 0;
+      let thinnest = Infinity;
+      for (let x = center - 4 * zoom; x < center + 4 * zoom; ++x) {
+        let runs = 0,
+          count = 0;
+        let previous = false;
+        for (let y = center + 4 * zoom; y < center + 10 * zoom; ++y) {
+          const hit = sample(rgba, x, y) >= halfway;
+          if (hit && !previous) ++runs;
+          if (hit) ++count;
+          previous = hit;
+        }
+        if (runs !== 1) ++split;
+        thinnest = Math.min(thinnest, count);
+      }
+      expect(split, `smoothing ${strength}`).toBe(0);
+      if (strength >= 0.6) expect(thinnest).toBeGreaterThanOrEqual(zoom - 1);
+    }
+    gc.releaseResources();
+  }
+);

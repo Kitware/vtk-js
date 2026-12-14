@@ -172,6 +172,32 @@ bool findLabelBoundary(vtkLabelSampler labels, LabelPlane plane,
   return true;
 }
 
+// Return the coverage of one ID and its gradient in voxel coordinates.
+float labelVote(vtkLabelSampler labels, LabelPlane plane, vec2 probe,
+                vec2 radius, float value, out vec2 gradient) {
+  ivec2 base = ivec2(floor(probe));
+  vec2 f = fract(probe);
+  vec2 w[6], dw[6];
+  labelWeights(f, radius, w, dw);
+  float vote = 0.0;
+  gradient = vec2(0.0);
+  for (int y = 0; y < 6; ++y) {
+    if (w[y].y == 0.0) continue;
+    float row = 0.0;
+    float dx = 0.0;
+    for (int x = 0; x < 6; ++x) {
+      if (w[x].x == 0.0) continue;
+      if (readLabel(labels, plane, base.x + x - 2, base.y + y - 2) == value) {
+        row += w[x].x;
+        dx += dw[x].x;
+      }
+    }
+    vote += row * w[y].y;
+    gradient += vec2(dx * w[y].y, row * dw[y].y);
+  }
+  return vote;
+}
+
 // Test the same reconstructed contour at the requested inward offset.
 // A local vote can saturate far from a boundary. Only search for a
 // direction if the pixel is outside the small filter's useful range.
@@ -212,6 +238,11 @@ float labelStroke(vtkLabelSampler labels, LabelPlane plane, LabelBoundary edge,
     vec2 radius = r * pitch;
     ivec2 low = ivec2(floor(search.f - radius + 0.5));
     ivec2 high = ivec2(floor(search.f + radius + 0.5));
+    // Near the middle of a thin band the two directions can cancel.
+    // Use the closest cell for the solid interior and reserve room for
+    // the filter to move the contour beyond the cell's half-width.
+    float inset = 0.5 * max(0.0, support - 0.5 * spacing);
+    float solid = max(0.0, width - margin - inset);
     float best = r * r;
     vec2 nearest = vec2(0.0);
     ivec2 cell = ivec2(0);
@@ -237,7 +268,7 @@ float labelStroke(vtkLabelSampler labels, LabelPlane plane, LabelBoundary edge,
           nearest = vec2(dx[index], dy);
           cell = ivec2(x + index, y);
           best = d2[index];
-          if (sqrt(best) < width - margin - spacing) return 1.0;
+          if (best < solid * solid) return 1.0;
         }
         vec4 weights = max(vec4(0.0), 1.0 - d2 / (r * r));
         dir += vec2(dot(weights, dx), dot(weights, vec4(dy)));
@@ -261,10 +292,17 @@ float labelStroke(vtkLabelSampler labels, LabelPlane plane, LabelBoundary edge,
       vec2 d = (shift - clamp(shift, min(bound, -inset), max(bound, inset))) / pitch;
       return 1.0 - smoothstep(width - margin, width + margin, length(d) - 0.5 * spacing);
     }
-    // Use the local normal within the filter. Further inside, opposing
-    // samples estimate the normal. If two sides cancel, follow the closest.
-    if (width <= 0.65 * support && edge.area > 0.0 && length(edge.normal) > 1e-5) {
-      dir = edge.normal * unit;
+    // A uniform 3x3 decides the fill but a wider filter can still
+    // contribute to the normal. Recover it only near the inner edge,
+    // so that crossing a tile boundary cannot change the direction.
+    vec2 normal = edge.normal;
+    if (width <= support && edge.area < 0.0) {
+      vec2 gradient;
+      labelVote(labels, plane, plane.f, edge.radius, value, gradient);
+      normal = -gradient;
+    }
+    if (width <= support && length(normal) > 1e-5) {
+      dir = normal * unit;
     } else if (dot(dir, nearest) < 0.45 * length(dir) * sqrt(best)) {
       dir = nearest;
     }
@@ -275,26 +313,8 @@ float labelStroke(vtkLabelSampler labels, LabelPlane plane, LabelBoundary edge,
   // At the inner edge the current label competes with all other IDs.
   // Reuse the same cell weights at the offset point. Project the local
   // derivative onto a pixel to antialias the inside transition.
-  ivec2 base = ivec2(floor(probe));
-  vec2 f = fract(probe);
-  vec2 w[6], dw[6];
-  labelWeights(f, edge.radius, w, dw);
-  float vote = 0.0;
-  vec2 gradient = vec2(0.0);
-  for (int y = 0; y < 6; ++y) {
-    if (w[y].y == 0.0) continue;
-    float row = 0.0;
-    float dx = 0.0;
-    for (int x = 0; x < 6; ++x) {
-      if (w[x].x == 0.0) continue;
-      if (readLabel(labels, plane, base.x + x - 2, base.y + y - 2) == value) {
-        row += w[x].x;
-        dx += dw[x].x;
-      }
-    }
-    vote += row * w[y].y;
-    gradient += vec2(dx * w[y].y, row * dw[y].y);
-  }
+  vec2 gradient;
+  float vote = labelVote(labels, plane, probe, edge.radius, value, gradient);
   float aa = max(1e-6, margin * length(gradient * unit));
   return 1.0 - smoothstep(0.5 - aa, 0.5 + aa, vote);
 }
