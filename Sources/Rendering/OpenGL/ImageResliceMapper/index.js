@@ -1,6 +1,6 @@
 import * as macro from 'vtk.js/Sources/macros';
 
-import { mat4 } from 'gl-matrix';
+import { mat4, vec3 } from 'gl-matrix';
 import vtkCellArray from 'vtk.js/Sources/Common/Core/CellArray';
 
 import vtkClosedPolyLineToSurfaceFilter from 'vtk.js/Sources/Filters/General/ClosedPolyLineToSurfaceFilter';
@@ -30,6 +30,7 @@ import {
 } from 'vtk.js/Sources/Rendering/Core/ImageResliceMapper/OutlineBasisHelper';
 import {
   computeResliceGeometryState,
+  isVectorAxisAligned,
   computeObliqueSliceGeometryData,
   computeOrthoSliceGeometryData,
 } from 'vtk.js/Sources/Rendering/Core/ImageResliceMapper/ResliceGeometryHelper';
@@ -52,6 +53,10 @@ import { registerOverride } from 'vtk.js/Sources/Rendering/OpenGL/ViewNodeFactor
 import { Resolve } from 'vtk.js/Sources/Rendering/Core/Mapper/CoincidentTopologyHelper';
 
 const { vtkErrorMacro } = macro;
+
+// Two render windows can share a property but have separate GPU textures.
+// An edit acknowledged by one window may be missing from the other one.
+const lastUploadByProperty = new WeakMap();
 
 const splitStringOnEnter = (str) =>
   str
@@ -369,9 +374,13 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
         info.depth === dims[2] &&
         texture.getComponents() === scalars.getNumberOfComponents();
 
-      // The first render (including after context loss) needs a complete
-      // texture, even when a producer has queued a partial update.
-      if (!canReuse || (!updatedExtents.length && tex.hash !== scalarsHash)) {
+      // Pending extents cover changes since this property's last upload.
+      // A window whose texture predates that upload needs a full refresh.
+      const canPatch =
+        updatedExtents.length &&
+        lastUploadByProperty.get(actorProperty) === tex?.hash;
+      let uploaded = true;
+      if (!canReuse || (tex.hash !== scalarsHash && !canPatch)) {
         const newScalarTexture = vtkOpenGLTexture.newInstance();
         newScalarTexture.setOpenGLRenderWindow(model._openGLRenderWindow);
         // Build the textures
@@ -383,7 +392,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
             : null
         );
         newScalarTexture.resetFormatAndType();
-        newScalarTexture.create3DFilterableFromDataArray({
+        uploaded = newScalarTexture.create3DFilterableFromDataArray({
           width: dims[0],
           height: dims[1],
           depth: dims[2],
@@ -398,23 +407,25 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       } else {
         model.scalarTextures[component] = texture;
         if (updatedExtents.length) {
-          const updated = texture.create3DFilterableFromDataArray({
+          uploaded = texture.create3DFilterableFromDataArray({
             width: dims[0],
             height: dims[1],
             depth: dims[2],
             dataArray: scalars,
             updatedExtents,
           });
-          if (updated) {
-            // The registered texture was updated in place. A later slice
-            // change must not recreate it from the entire scalar array.
+          if (uploaded) {
+            // A later slice change can reuse the patched texture.
             tex.hash = scalarsHash;
           }
         }
       }
 
-      if (updatedExtents.length) {
-        actorProperty.setUpdatedExtents([]);
+      if (uploaded && actorProperty) {
+        lastUploadByProperty.set(actorProperty, scalarsHash);
+        if (updatedExtents.length) {
+          actorProperty.setUpdatedExtents([]);
+        }
       }
 
       replaceGraphicsResource(
@@ -1037,13 +1048,16 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       // Set per-input tangent vectors (transformed to each input's texture space)
       for (let i = 0; i < model.currentValidInputs.length; i++) {
         const imageData = model.currentValidInputs[i].imageData;
-        const { tangent1: inputT1, tangent2: inputT2 } =
-          computeInputOutlineBasis(
-            imageData,
-            tangent1,
-            tangent2,
-            model._tmpTexelSize
-          );
+        const {
+          tangent1: inputT1,
+          tangent2: inputT2,
+          texelSize,
+        } = computeInputOutlineBasis(
+          imageData,
+          tangent1,
+          tangent2,
+          model._tmpTexelSize
+        );
 
         const t1Name = `outlineTangent1_${i}`;
         const t2Name = `outlineTangent2_${i}`;
@@ -1053,21 +1067,18 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
         if (program.isUniformUsed(t2Name)) {
           program.setUniform3fv(t2Name, inputT2);
         }
-      }
 
-      // Normalize by the finest axis so outlines respect anisotropic spacing
-      // without becoming visually thicker on coarse axes.
-      for (let i = 0; i < model.currentValidInputs.length; i++) {
-        const uniformName = `texelSize${i}`;
-        if (program.isUniformUsed(uniformName)) {
-          const imageData = model.currentValidInputs[i].imageData;
-          const { texelSize } = computeInputOutlineBasis(
-            imageData,
-            tangent1,
-            tangent2,
-            model._tmpTexelSize
+        if (program.isUniformUsed(`texelSize${i}`)) {
+          program.setUniform3fv(`texelSize${i}`, texelSize);
+        }
+        // Decide once per input. At high zoom, derivatives of large world
+        // positions can disagree about the slice axis between fragments.
+        const axisName = `labelSliceAxis${i}`;
+        if (program.isUniformUsed(axisName)) {
+          const [aligned, axis] = isVectorAxisAligned(
+            vec3.cross([], inputT1, inputT2)
           );
-          program.setUniform3fv(uniformName, texelSize);
+          program.setUniformi(axisName, aligned ? axis : -1);
         }
       }
     }
@@ -1193,7 +1204,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
     const weighting = independent ? `height${i}, mix${i}` : '0.5, 1.0';
     const target = independent ? 'convergentColor' : 'ink';
     return `compositeSmoothLabel(volumeTexture[${i}], ${tc},
-          labelDx${i}, labelDy${i}, texelSize${i}, labelOutlineSmoothing${i},
+          labelDx${i}, labelDy${i}, texelSize${i}, labelSliceAxis${i}, labelOutlineSmoothing${i},
           (float(${row}) + 0.5) / numLabelmaps,
           vec4(labelScale${i}, labelOffset${i}, ${weighting}),
           vec4(cscale${i}, cshift${i}, pwfscale${i}, pwfshift${i}), ${target})`;
@@ -1734,7 +1745,10 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       const derivatives = [];
       for (let i = 0; i < numInputs; ++i) {
         if (smoothInputs & (1 << i)) {
-          tcoordFSDec.push(`uniform float labelOutlineSmoothing${i};`);
+          tcoordFSDec.push(
+            `uniform float labelOutlineSmoothing${i};`,
+            `uniform int labelSliceAxis${i};`
+          );
           // Derivatives must be taken in uniform flow, before any early exits.
           derivatives.push(
             `vec3 labelDx${i} = mat3(WCTCMatrix${i}) * dFdx(vertexWCVSOutput.xyz);`,

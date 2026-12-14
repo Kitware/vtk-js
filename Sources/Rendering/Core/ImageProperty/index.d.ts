@@ -108,11 +108,23 @@ export interface vtkImageProperty extends vtkObject {
   getUseLabelOutline(): boolean;
 
   /**
-   * Smooth the displayed boundary and fill of a single-component labelmap.
-   * Requires useLabelOutline and nearest interpolation. Supported by WebGL
-   * ImageMapper and orthogonal ImageResliceMapper slices. Oblique and curved
-   * slices, slabs, and WebGPU retain the standard outline. The source label
-   * values are unchanged.
+   * Smooth the displayed outline and fill of a single-component labelmap
+   * in WebGL 2. This can move the visible edge. Set the strength to zero
+   * to inspect the original voxels. The source label IDs are unchanged.
+   *
+   * Enable label outlines and nearest-neighbor interpolation on the label
+   * property. ImageMapper also requires independent components to be off
+   * (the default). ImageResliceMapper supports independent label overlays.
+   * Its slice plane must align with an axis of the label grid. Oblique
+   * or curved slices, slabs and WebGPU retain their standard rendering.
+   *
+   * @example
+   * ```js
+   * const labels = actor.getProperty(1); // label overlay on input 1
+   * labels.setInterpolationTypeToNearest();
+   * labels.setUseLabelOutline(true);
+   * labels.setLabelOutlineSmoothing(0.79);
+   * ```
    * @param strength Smoothing strength clamped to [0, 1]. Defaults to 0 (off).
    */
   setLabelOutlineSmoothing(strength: number): boolean;
@@ -272,22 +284,18 @@ export interface vtkImageProperty extends vtkObject {
   getUseLookupTableScalarRange(): boolean;
 
   /**
-   * Informs the mapper to only update the specified extents at the next render.
+   * Queue changed voxel regions for a partial texture upload. After editing
+   * the scalar array, call scalars.dataChange() and supply all changed regions
+   * to each image property that displays the array.
    *
-   * If there are zero extents, the mapper updates the entire volume texture.
-   * Otherwise, the mapper will only update the texture by the specified extents
-   * during the next render call.
-   *
-   * This array is cleared after a successful render.
-   * @param extents
+   * Nonempty calls accumulate copies of the extents until the mapper uploads
+   * them. This preserves edits when a linked view skips a render. Passing []
+   * clears the queue so a changed image can be uploaded in full.
+   * @param extents Inclusive [xmin, xmax, ymin, ymax, zmin, zmax] bounds.
    */
   setUpdatedExtents(extents: Extent[]): boolean;
 
-  /**
-   * Retrieves the updated extents.
-   *
-   * This array is cleared after every successful render.
-   */
+  /** Get the regions awaiting upload. Treat the returned list as read-only. */
   getUpdatedExtents(): Extent[];
 }
 

@@ -125,7 +125,17 @@ function scene(gc, mode, ArrayType, depth = 3) {
     expect(gl.getError()).toBe(gl.NO_ERROR);
     return rgba;
   }
-  return { draw, plane, mapper, property, values, actor, makeImage, renderer };
+  return {
+    draw,
+    plane,
+    mapper,
+    property,
+    values,
+    actor,
+    makeImage,
+    renderer,
+    labels,
+  };
 }
 
 it.skipIf(__VTK_TEST_NO_WEBGL__).each([
@@ -420,6 +430,237 @@ it.skipIf(__VTK_TEST_NO_WEBGL__).each(['image', 'reslice', 'overlay'])(
         expect(red(dx * 3.65, dy * 6.35)).toBeGreaterThan(220);
       }
     }
+    gc.releaseResources();
+  }
+);
+
+function opaqueOutline(property) {
+  property.getPiecewiseFunction().addPoint(1, 0.2);
+  property.setLabelOutlineOpacity(1);
+  property.setLabelOutlineThickness([1]);
+}
+
+function red(rgba, x, y) {
+  return rgba[4 * (pixels * y + x)];
+}
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps the ImageMapper independent-component path unchanged',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { property, draw } = scene(gc, 'image', Uint8Array);
+    property.setIndependentComponents(true);
+    const native = draw(0);
+    expect(draw(0.79).every((v, i) => v === native[i])).toBe(true);
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__).each(['reslice', 'overlay'])(
+  'preserves the four in-plane borders of a cropped %s label',
+  (mode) => {
+    const gc = testUtils.createGarbageCollector();
+    const { values, draw, property, plane, renderer } = scene(
+      gc,
+      mode,
+      Uint8Array
+    );
+    values.fill(1);
+    opaqueOutline(property);
+    // The entire mask touches the first slice. Only its perimeter is a stroke.
+    plane.setOrigin(10, 10, 0);
+    renderer.resetCameraClippingRange();
+    for (const strength of [0, 0.11, 0.79, 1]) {
+      const rgba = draw(strength);
+      for (const i of [5, pixels - 6]) {
+        expect(red(rgba, i, 105)).toBeGreaterThan(235);
+        expect(red(rgba, 105, i)).toBeGreaterThan(235);
+      }
+      expect(red(rgba, 12, 105)).toBeLessThan(75);
+      expect(red(rgba, 105, 105)).toBeLessThan(75);
+    }
+    property.setLabelOutlineThickness([0]);
+    expect(red(draw(1), 5, 105)).toBeLessThan(75);
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps an aligned, rotated label smooth at high zoom after translation',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { labels, draw, renderer, plane, values, property } = scene(
+      gc,
+      'reslice',
+      Uint8Array
+    );
+    opaqueOutline(property);
+    for (let i = 0; i < values.length; ++i) {
+      values[i] = i % size <= 10 && Math.floor(i / size) % size <= 10 ? 1 : 0;
+    }
+    const camera = renderer.getActiveCamera();
+    const c = Math.cos(Math.PI / 12);
+    const s = Math.sin(Math.PI / 12);
+    labels.setDirection(c, 0, -s, 0, 1, 0, s, 0, c);
+    plane.setNormal(s, 0, c);
+    camera.setParallelScale(1.5);
+    function position(origin) {
+      labels.setOrigin(...origin);
+      const focus = labels.indexToWorld([10.45, 10.45, 1]);
+      plane.setOrigin(...focus);
+      camera.setFocalPoint(...focus);
+      camera.setPosition(focus[0] + 50 * s, focus[1], focus[2] + 50 * c);
+      renderer.resetCameraClippingRange();
+    }
+    position([0, 0, 0]);
+    const reference = draw(0.79);
+    // Allow small antialiasing differences. Switching to the native path
+    // for individual fragments used to produce stripes across the corner.
+    function changedPixels(rgba) {
+      let count = 0;
+      for (let i = 0; i < rgba.length; i += 4) {
+        if (Math.abs(reference[i] - rgba[i]) > 32) ++count;
+      }
+      return count;
+    }
+    expect(changedPixels(draw(0))).toBeGreaterThan(3000);
+    position([-250, -250, -1200]);
+    expect(changedPixels(draw(0.79))).toBeLessThan(pixels * pixels * 0.01);
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'uses the axis and spacing of a coarser, rotated label overlay',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { mapper, labels, draw, values, property } = scene(
+      gc,
+      'overlay',
+      Uint8Array,
+      size
+    );
+    opaqueOutline(property);
+    const background = mapper.getInputData(0);
+    const n = 2 * size;
+    background.setDimensions(n, n, n);
+    background.setSpacing(0.5, 0.5, 0.5);
+    background.setOrigin(-0.25, -0.25, -0.25);
+    background
+      .getPointData()
+      .getScalars()
+      .setData(new Uint8Array(n ** 3));
+    // The axial background cuts a J slice of the labelmap. K points down.
+    labels.setDirection(1, 0, 0, 0, 0, 1, 0, -1, 0);
+    labels.setOrigin(0, 20, 0);
+    for (let i = 0; i < values.length; ++i) {
+      values[i] = i % size >= 10 && Math.floor(i / (size * size)) <= 10 ? 1 : 0;
+    }
+    const native = draw(0);
+    const smooth = draw(0.79);
+    expect(smooth.some((v, i) => v !== native[i])).toBe(true);
+    for (let i = 85; i < 130; ++i) {
+      const stroke = i >= 100 && i < 110;
+      expect(red(smooth, 150, i) > 150).toBe(stroke);
+      expect(red(smooth, i, 150) > 150).toBe(stroke);
+    }
+    gc.releaseResources();
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps the same physical stroke width across an anisotropic coronal slice',
+  () => {
+    const gc = testUtils.createGarbageCollector();
+    const { draw, labels, values, property, plane, renderer } = scene(
+      gc,
+      'reslice',
+      Uint8Array,
+      size
+    );
+    opaqueOutline(property);
+    labels.setSpacing(0.7, 0.7, 5);
+    const focus = labels.indexToWorld([9.5, 10, 9.5]);
+    plane.setOrigin(...focus);
+    plane.setNormal(0, -1, 0);
+    const camera = renderer.getActiveCamera();
+    camera.setViewUp(0, 0, 1);
+    camera.setFocalPoint(...focus);
+    camera.setPosition(focus[0], focus[1] - 150, focus[2]);
+    camera.setParallelScale((0.7 * size) / 2);
+    renderer.resetCameraClippingRange();
+    // Both strokes should span 0.7 mm (10 pixels), even along the 5 mm axis.
+    for (const alongX of [true, false]) {
+      for (let i = 0; i < values.length; ++i) {
+        const index = alongX ? i % size : Math.floor(i / (size * size));
+        values[i] = index >= 10 ? 1 : 0;
+      }
+      labels.getPointData().getScalars().dataChange();
+      for (const strength of [0.11, 0.79, 1]) {
+        const rgba = draw(strength);
+        for (let i = 90; i < 145; ++i) {
+          const r = alongX ? red(rgba, i, 105) : red(rgba, 105, i);
+          expect(
+            r > 150,
+            `alongX ${alongX}, pixel ${i}, strength ${strength}`
+          ).toBe(i >= 105 && i < 115);
+        }
+      }
+    }
+    gc.releaseResources();
+  }
+);
+
+it('keeps pending edits when bounds are reused and accepts an explicit reset', () => {
+  const property = vtkImageProperty.newInstance();
+  const extent = [1, 1, 0, 0, 0, 0];
+  property.setUpdatedExtents([extent]);
+  extent[0] = 3;
+  extent[1] = 3;
+  property.setUpdatedExtents([...property.getUpdatedExtents(), extent]);
+  expect(property.getUpdatedExtents()).toEqual([
+    [1, 1, 0, 0, 0, 0],
+    [3, 3, 0, 0, 0, 0],
+  ]);
+  property.setUpdatedExtents([]);
+  expect(property.getUpdatedExtents()).toEqual([]);
+  property.delete();
+});
+
+it.skipIf(__VTK_TEST_NO_WEBGL__).each([false, true])(
+  'keeps both edits on overlay input 1 when a window skips a frame (shared property %s)',
+  (shared) => {
+    const gc = testUtils.createGarbageCollector();
+    const a = scene(gc, 'overlay', Uint8Array);
+    const b = scene(gc, 'overlay', Uint8Array);
+    a.values.fill(0);
+    b.mapper.setInputData(a.labels, 1);
+    if (shared) b.actor.setProperty(1, a.property);
+    const scalars = a.labels.getPointData().getScalars();
+    function paint(x) {
+      a.values[x + size * (10 + size)] = 1;
+      scalars.dataChange();
+      a.property.setUpdatedExtents([[x, x, 10, 10, 1, 1]]);
+      if (!shared) b.property.setUpdatedExtents([[x, x, 10, 10, 1, 1]]);
+    }
+    const read = (win) => {
+      const rgba = win.draw(0);
+      return [55, 155].map((x) => red(rgba, x, 105) > 240);
+    };
+    expect(read(a)).toEqual([false, false]);
+    expect(read(b)).toEqual([false, false]);
+    paint(5);
+    expect(read(a)).toEqual([true, false]);
+    paint(15);
+    // In the shared case B sees only the second extent. Its texture is
+    // still missing the first edit that A already acknowledged.
+    if (!shared) expect(read(a)).toEqual([true, true]);
+    expect(read(b)).toEqual([true, true]);
+    b.plane.setOrigin(10, 10, 2);
+    expect(read(b)).toEqual([false, false]);
+    b.plane.setOrigin(10, 10, 1);
+    expect(read(b)).toEqual([true, true]);
+    expect(read(a)).toEqual([true, true]);
     gc.releaseResources();
   }
 );

@@ -2,7 +2,7 @@
 // 'info' packs label scale, offset, lookup row and component weight.
 // 'transfer' packs the color and opacity scales and shifts.
 vec4 resliceLabelInk(highp sampler3D labels, LabelPlane plane, float sampleValue,
-                     vec2 unit, float pixel, float row, bool second,
+                     vec2 unit, float pixel, float edgeDistance, float row, bool second,
                      vec4 info, vec4 transfer) {
   float id = round(sampleValue * info.x + info.y);
   if (id < 0.5) return vec4(0.0);
@@ -15,19 +15,22 @@ vec4 resliceLabelInk(highp sampler3D labels, LabelPlane plane, float sampleValue
   // The second label only contributes at the shared boundary.
   float stroke = second ? step(0.5, width)
                         : labelStroke(labels, plane, sampleValue, width, unit, pixel);
+  // A cropped label has a border at the edge of the volume. The coverage
+  // filter clamps samples there, so account for the two in-plane bounds.
+  if (!second && width > 0.0) {
+    float margin = 0.68 * pixel;
+    stroke = max(stroke, 1.0 - smoothstep(width - margin, width + margin, edgeDistance));
+  }
   float a = mix(fill, edge, stroke);
   return vec4(rgb * a, a);
 }
 
 bool compositeSmoothLabel(highp sampler3D labels, vec3 tc, vec3 tcDx, vec3 tcDy,
-                          vec3 basis, float strength, float row,
+                          vec3 basis, int axis, float strength, float row,
                           vec4 info, vec4 transfer, inout vec4 composite) {
   ivec3 dims = textureSize(labels, 0);
   vec3 dx = tcDx * vec3(dims);
   vec3 dy = tcDy * vec3(dims);
-  // Only use a true label-grid plane. Oblique cuts retain native sampling.
-  vec3 n = abs(normalize(cross(dx,dy)));
-  int axis = n.x > 0.99999 ? 0 : (n.y > 0.99999 ? 1 : (n.z > 0.99999 ? 2 : -1));
   if (axis < 0) return false;
   if (any(lessThan(tc, vec3(0.0))) || any(greaterThan(tc, vec3(1.0)))) return true;
   int a = (axis + 1) % 3;
@@ -50,9 +53,11 @@ bool compositeSmoothLabel(highp sampler3D labels, vec3 tc, vec3 tcDx, vec3 tcDy,
   vec3 unitStep = basis * vec3(dims);
   vec2 unit = vec2(unitStep[a], unitStep[b]);
   float pixel = max(length(stepX / unit), length(stepY / unit));
-  vec4 ink = resliceLabelInk(labels, plane, pair.x, unit, pixel, row, false, info, transfer);
+  vec3 edge = min(tc, 1.0 - tc) / basis;
+  float edgeDistance = min(edge[a], edge[b]);
+  vec4 ink = resliceLabelInk(labels, plane, pair.x, unit, pixel, edgeDistance, row, false, info, transfer);
   if (coverage < 1.0) {
-    vec4 other = resliceLabelInk(labels, plane, pair.y, unit, pixel, row, true, info, transfer);
+    vec4 other = resliceLabelInk(labels, plane, pair.y, unit, pixel, edgeDistance, row, true, info, transfer);
     ink = mix(other, ink, coverage);
   }
   composite.rgb = composite.rgb * (1.0 - ink.a) + ink.rgb;

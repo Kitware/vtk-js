@@ -6,6 +6,8 @@ import vtkImageData from 'vtk.js/Sources/Common/DataModel/ImageData';
 import vtkPlane from 'vtk.js/Sources/Common/DataModel/Plane';
 import vtkImageResliceMapper from 'vtk.js/Sources/Rendering/Core/ImageResliceMapper';
 import vtkImageSlice from 'vtk.js/Sources/Rendering/Core/ImageSlice';
+import vtkVolume from 'vtk.js/Sources/Rendering/Core/Volume';
+import vtkVolumeMapper from 'vtk.js/Sources/Rendering/Core/VolumeMapper';
 
 it.skipIf(__VTK_TEST_NO_WEBGL__)(
   'patches reslice textures without a range scan or a second upload on navigation',
@@ -42,29 +44,47 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     values[1] = 9;
     scalars.dataChange();
     property.setUpdatedExtents([extent]);
+    values[6] = 5;
+    scalars.dataChange();
+    property.setUpdatedExtents([[6, 6, 0, 0, 0, 0]]);
     renderWindow.render();
     expect(scalars.getRanges(false)).toBeNull();
     expect(patch.mock.calls.map((args) => args.slice(2, 8))).toEqual([
       [1, 0, 0, 1, 1, 1],
+      [6, 0, 0, 1, 1, 1],
     ]);
     expect(property.getUpdatedExtents()).toEqual([]);
     plane.setOrigin(0, 0, 1);
     renderWindow.render();
     expect(texture()).toBe(first);
-    expect(patch).toHaveBeenCalledTimes(1);
+    expect(patch).toHaveBeenCalledTimes(2);
     expect(upload).not.toHaveBeenCalled();
     expect(scalars.getRanges(false)).toBeNull();
 
-    // The projection mapper can still request the true data range later.
+    // A projection using the same texture needs the actual scalar range.
+    const volume = gc.registerResource(vtkVolume.newInstance());
+    const projection = gc.registerResource(vtkVolumeMapper.newInstance());
+    projection.setInputData(image);
+    projection.setBlendModeToMaximumIntensity();
+    volume.setMapper(projection);
+    renderer.addVolume(volume);
+    renderer.resetCamera();
+    renderWindow.render();
+    expect(
+      view.getViewNodeFor(projection).get('scalarTextures').scalarTextures[0]
+    ).toBe(first);
+    expect(texture()).toBe(first);
     const info = first.getVolumeInfo();
     expect(info.scale).toEqual([255]);
     expect(info.dataComputedScale).toEqual([7]);
     expect(info.dataComputedOffset).toEqual([2]);
     expect(scalars.getRange()).toEqual([2, 9]);
     values[1] = 2;
+    values[6] = 2;
     scalars.dataChange();
-    property.setUpdatedExtents([extent]);
+    property.setUpdatedExtents([[1, 6, 0, 0, 0, 0]]);
     renderWindow.render();
+    expect(texture()).toBe(first);
     expect(texture().getVolumeInfo().dataComputedScale).toEqual([1]);
     expect(gl.getError()).toBe(gl.NO_ERROR);
     gc.releaseResources();
