@@ -9,6 +9,7 @@ import vtkTexture from 'vtk.js/Sources/Rendering/Core/Texture';
 
 import { registerOverride } from 'vtk.js/Sources/Rendering/OpenGL/ViewNodeFactory';
 
+import isExactInHalfFloat from './isExactInHalfFloat';
 import supportsNorm16Linear from './supportsNorm16Linear';
 
 const { Wrap, Filter } = Constants;
@@ -25,15 +26,6 @@ const LINEAR_FILTERS = [
 ];
 
 let hasWarnedNearestFallback = false;
-
-// Half float stores every integer in [-2048, 2048] exactly
-export function isExactInHalfFloat(dataArray) {
-  // Drop the magnitude range getRanges appends for multi-component arrays
-  return dataArray
-    .getRanges()
-    .slice(0, dataArray.getNumberOfComponents())
-    .every(({ min, max }) => min >= -2048 && max <= 2048);
-}
 
 // ----------------------------------------------------------------------------
 // vtkOpenGLTexture methods
