@@ -7,7 +7,7 @@ import vtkTriangle from 'vtk.js/Sources/Common/DataModel/Triangle';
 import vtkQuad from 'vtk.js/Sources/Common/DataModel/Quad';
 import * as vtkMath from 'vtk.js/Sources/Common/Core/Math';
 import { CellType } from 'vtk.js/Sources/Common/DataModel/CellTypes/Constants';
-import { vec3, vec4 } from 'gl-matrix';
+import { mat3, mat4, vec3, vec4 } from 'gl-matrix';
 import vtkBox from 'vtk.js/Sources/Common/DataModel/Box';
 
 // ----------------------------------------------------------------------------
@@ -89,6 +89,8 @@ function vtkCellPicker(publicAPI, model) {
   model.classHierarchy.push('vtkCellPicker');
 
   const superClass = { ...publicAPI };
+  const mapperToWorld = new Float64Array(16);
+  const normalMatrix = new Float64Array(9);
 
   function resetCellPickerInfo() {
     model.cellId = -1;
@@ -123,52 +125,34 @@ function vtkCellPicker(publicAPI, model) {
 
   publicAPI.computeSurfaceNormal = (data, cell, weights, normal) => {
     const normals = data.getPointData().getNormals();
-    // TODO add getCellDimension on vtkCell
-    const cellDimension = 0;
+    const pointIds = cell.getPointsIds();
     if (normals) {
       normal[0] = 0.0;
       normal[1] = 0.0;
       normal[2] = 0.0;
       const pointNormal = [];
-      for (let i = 0; i < 3; i++) {
-        normals.getTuple(cell.getPointsIds()[i], pointNormal);
-        normal[0] += pointNormal[0] * weights[i];
-        normal[1] += pointNormal[1] * weights[i];
-        normal[2] += pointNormal[2] * weights[i];
+      for (let i = 0; i < pointIds.length; i++) {
+        normals.getTuple(pointIds[i], pointNormal);
+        vtkMath.multiplyAccumulate(normal, pointNormal, weights[i], normal);
       }
-      vtkMath.normalize(normal);
-    } else if (cellDimension === 2) {
-      // TODO
+    } else if (cell.getCellDimension() === 2) {
+      // Without point normals, use the face normal rather than the view ray.
+      const points = data.getPoints();
+      vtkTriangle.computeNormalDirection(
+        points.getPoint(pointIds[0]),
+        points.getPoint(pointIds[1]),
+        points.getPoint(pointIds[2]),
+        normal
+      );
     } else {
-      return 0;
+      return false;
     }
-    return 1;
+    return vtkMath.normalize(normal) > 0;
   };
 
   publicAPI.pick = (selection, renderer) => {
     publicAPI.initialize();
-    const pickResult = superClass.pick(selection, renderer);
-    if (pickResult) {
-      const camera = renderer.getActiveCamera();
-      const cameraPos = [];
-      camera.getPosition(cameraPos);
-
-      if (camera.getParallelProjection()) {
-        // For parallel projection, use -ve direction of projection
-        const cameraFocus = [];
-        camera.getFocalPoint(cameraFocus);
-        model.pickNormal[0] = cameraPos[0] - cameraFocus[0];
-        model.pickNormal[1] = cameraPos[1] - cameraFocus[1];
-        model.pickNormal[2] = cameraPos[2] - cameraFocus[2];
-      } else {
-        // Get the vector from pick position to the camera
-        model.pickNormal[0] = cameraPos[0] - model.pickPosition[0];
-        model.pickNormal[1] = cameraPos[1] - model.pickPosition[1];
-        model.pickNormal[2] = cameraPos[2] - model.pickPosition[2];
-      }
-      vtkMath.normalize(model.pickNormal);
-    }
-    return pickResult;
+    return superClass.pick(selection, renderer);
   };
 
   model.intersectWithLine = (p1, p2, tolerance, prop, mapper) => {
@@ -242,25 +226,19 @@ function vtkCellPicker(publicAPI, model) {
         model.mapperNormal[1] = -plane[1];
         model.mapperNormal[2] = -plane[2];
       }
+      // vtkProp3D stores its mapper-to-world matrix transposed.
+      mat4.transpose(mapperToWorld, prop.getMatrix());
       vec3.transformMat4(
         model.pickPosition,
         model.mapperPosition,
-        model.transformMatrix
+        mapperToWorld
       );
-      // Transform vector
-      const mat = model.transformMatrix;
-      model.mapperNormal[0] =
-        mat[0] * model.pickNormal[0] +
-        mat[4] * model.pickNormal[1] +
-        mat[8] * model.pickNormal[2];
-      model.mapperNormal[1] =
-        mat[1] * model.pickNormal[0] +
-        mat[5] * model.pickNormal[1] +
-        mat[9] * model.pickNormal[2];
-      model.mapperNormal[2] =
-        mat[2] * model.pickNormal[0] +
-        mat[6] * model.pickNormal[1] +
-        mat[10] * model.pickNormal[2];
+
+      // vtkPicker already inverted the prop matrix to transform the pick ray.
+      mat3.fromMat4(normalMatrix, model.transformMatrix);
+      mat3.transpose(normalMatrix, normalMatrix);
+      vec3.transformMat3(model.pickNormal, model.mapperNormal, normalMatrix);
+      vtkMath.normalize(model.pickNormal);
     }
     return tMin;
   };
