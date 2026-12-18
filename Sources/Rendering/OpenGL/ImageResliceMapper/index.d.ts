@@ -36,6 +36,7 @@ export interface IOpenGLImageResliceMapperInitialValues extends IViewNodeInitial
   lastHaveSeenDepthRequest?: boolean;
   lastIndependentComponents?: boolean;
   lastUseLabelOutline?: boolean;
+  lastSmoothInputs?: number;
   lastNumValidInputs?: number;
   lastNumberOfComponents?: number;
   lastMultiTexturePerVolumeEnabled?: boolean;

@@ -1,6 +1,6 @@
 import * as macro from 'vtk.js/Sources/macros';
 
-import { mat4 } from 'gl-matrix';
+import { mat4, vec3 } from 'gl-matrix';
 import vtkCellArray from 'vtk.js/Sources/Common/Core/CellArray';
 
 import vtkClosedPolyLineToSurfaceFilter from 'vtk.js/Sources/Filters/General/ClosedPolyLineToSurfaceFilter';
@@ -30,6 +30,7 @@ import {
 } from 'vtk.js/Sources/Rendering/Core/ImageResliceMapper/OutlineBasisHelper';
 import {
   computeResliceGeometryState,
+  isVectorAxisAligned,
   computeObliqueSliceGeometryData,
   computeOrthoSliceGeometryData,
 } from 'vtk.js/Sources/Rendering/Core/ImageResliceMapper/ResliceGeometryHelper';
@@ -39,6 +40,8 @@ import {
   getImageDataHash,
 } from 'vtk.js/Sources/Rendering/OpenGL/RenderWindow/resourceSharingHelper';
 
+import vtkLabelBoundary from 'vtk.js/Sources/Rendering/OpenGL/glsl/vtkLabelBoundary.glsl';
+import smoothLabelOutline from './smoothLabelOutline.glsl';
 import vtkImageResliceMapperVS from 'vtk.js/Sources/Rendering/OpenGL/glsl/vtkImageResliceMapperVS.glsl';
 import vtkImageResliceMapperFS from 'vtk.js/Sources/Rendering/OpenGL/glsl/vtkImageResliceMapperFS.glsl';
 
@@ -50,6 +53,83 @@ import { registerOverride } from 'vtk.js/Sources/Rendering/OpenGL/ViewNodeFactor
 import { Resolve } from 'vtk.js/Sources/Rendering/Core/Mapper/CoincidentTopologyHelper';
 
 const { vtkErrorMacro } = macro;
+
+// Two render windows can share a property but have separate GPU textures.
+// An edit acknowledged by one window may be missing from the other one.
+const lastUploadByProperty = new WeakMap();
+
+// Brush bounds can extend outside the volume. Clip once so the range
+// cache, the source buffer reads and texSubImage3D use the same voxels.
+function clipUpdatedExtents(extents, [width, height, depth]) {
+  if (!extents.length) return extents;
+  const clipped = [];
+  for (const [x0, x1, y0, y1, z0, z1] of extents) {
+    const region = [
+      Math.max(0, Math.ceil(x0)),
+      Math.min(width - 1, Math.floor(x1)),
+      Math.max(0, Math.ceil(y0)),
+      Math.min(height - 1, Math.floor(y1)),
+      Math.max(0, Math.ceil(z0)),
+      Math.min(depth - 1, Math.floor(z1)),
+    ];
+    if (
+      region[0] <= region[1] &&
+      region[2] <= region[3] &&
+      region[4] <= region[5]
+    ) {
+      clipped.push(region);
+    }
+  }
+  return clipped;
+}
+
+// Cache only min/max pairs, never a reference to a mutable voxel buffer.
+// A partial edit can remove an extremum as well as introduce one. Rescan
+// each touched slice once and reduce its range with the unchanged slices.
+const sliceRanges = new WeakMap();
+
+function updateScalarRange(scalars, dims, extents, previousHash, hash) {
+  if (scalars.getNumberOfComponents() !== 1 || scalars.getRanges(false)?.[0]) {
+    return;
+  }
+  const [width, height, depth] = dims;
+  const stride = width * height;
+  const values = scalars.getData();
+  if (
+    typeof values?.subarray !== 'function' ||
+    values.length !== stride * depth
+  )
+    return;
+
+  const cached = sliceRanges.get(scalars);
+  const canPatch =
+    extents.length &&
+    cached &&
+    cached.hash === previousHash &&
+    cached.stride === stride &&
+    cached.ranges.length === depth;
+  const ranges = canPatch ? cached.ranges : new Array(depth);
+  if (canPatch) {
+    for (const extent of extents) {
+      ranges.fill(null, extent[4], extent[5] + 1);
+    }
+  }
+  let min = Number.MAX_VALUE;
+  let max = -Number.MAX_VALUE;
+  for (let z = 0; z < depth; ++z) {
+    ranges[z] ??= vtkDataArray.computeRange(
+      values.subarray(z * stride, (z + 1) * stride)
+    );
+    min = Math.min(min, ranges[z].min);
+    max = Math.max(max, ranges[z].max);
+  }
+  scalars.setRange({ min, max }, 0);
+  sliceRanges.set(scalars, {
+    ranges,
+    stride,
+    hash,
+  });
+}
 
 const splitStringOnEnter = (str) =>
   str
@@ -355,18 +435,40 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       const tex =
         model._openGLRenderWindow.getGraphicsResourceForObject(scalars);
       const scalarsHash = getImageDataHash(imageData, scalars);
-      const reBuildTex =
-        !tex?.oglObject?.getHandle() || tex?.hash !== scalarsHash;
-
       const actorProperty = actorProperties[inputIndex];
-      const updatedExtents = actorProperty?.getUpdatedExtents() ?? [];
-      const hasUpdatedExtents = !!updatedExtents.length;
+      const pendingExtents = actorProperty?.getUpdatedExtents() ?? [];
+      const dims = imageData.getDimensions();
+      const updatedExtents = clipUpdatedExtents(pendingExtents, dims);
+      const texture = tex?.oglObject;
+      const info = texture?.getVolumeInfo();
+      const canReuse =
+        texture?.getHandle() &&
+        info?.width === dims[0] &&
+        info.height === dims[1] &&
+        info.depth === dims[2] &&
+        texture.getComponents() === scalars.getNumberOfComponents();
 
-      if (reBuildTex && !hasUpdatedExtents) {
+      // Pending extents cover changes since this property's last upload.
+      // A window whose texture predates that upload needs a full refresh.
+      const canPatch =
+        updatedExtents.length &&
+        lastUploadByProperty.get(actorProperty) === tex?.hash;
+      // Compute the range while the array still matches this upload.
+      // Other windows and projection mappers share the cached result.
+      if (!canReuse || tex.hash !== scalarsHash || updatedExtents.length) {
+        updateScalarRange(
+          scalars,
+          dims,
+          canPatch ? updatedExtents : [],
+          tex?.hash,
+          scalarsHash
+        );
+      }
+      let uploaded = true;
+      if (!canReuse || (tex.hash !== scalarsHash && !canPatch)) {
         const newScalarTexture = vtkOpenGLTexture.newInstance();
         newScalarTexture.setOpenGLRenderWindow(model._openGLRenderWindow);
         // Build the textures
-        const dims = imageData.getDimensions();
         // Use norm16 for scalar texture if the extension is available
         // and linear filtering works (filter is set at render time)
         newScalarTexture.setOglNorm16Ext(
@@ -375,7 +477,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
             : null
         );
         newScalarTexture.resetFormatAndType();
-        newScalarTexture.create3DFilterableFromDataArray({
+        uploaded = newScalarTexture.create3DFilterableFromDataArray({
           width: dims[0],
           height: dims[1],
           depth: dims[2],
@@ -388,22 +490,27 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
         );
         model.scalarTextures[component] = newScalarTexture;
       } else {
-        model.scalarTextures[component] = tex.oglObject;
+        model.scalarTextures[component] = texture;
+        if (updatedExtents.length) {
+          uploaded = texture.create3DFilterableFromDataArray({
+            width: dims[0],
+            height: dims[1],
+            depth: dims[2],
+            dataArray: scalars,
+            updatedExtents,
+          });
+          if (uploaded) {
+            // A later slice change can reuse the patched texture.
+            tex.hash = scalarsHash;
+          }
+        }
       }
 
-      if (hasUpdatedExtents) {
-        // If hasUpdatedExtents, then the texture is partially updated.
-        // clear the array to acknowledge the update.
-        actorProperty.setUpdatedExtents([]);
-
-        const dims = imageData.getDimensions();
-        model.scalarTextures[component].create3DFilterableFromDataArray({
-          width: dims[0],
-          height: dims[1],
-          depth: dims[2],
-          dataArray: scalars,
-          updatedExtents,
-        });
+      if (uploaded && actorProperty) {
+        lastUploadByProperty.set(actorProperty, scalarsHash);
+        if (pendingExtents.length) {
+          actorProperty.setUpdatedExtents([]);
+        }
       }
 
       replaceGraphicsResource(
@@ -1005,6 +1112,12 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       program.setUniformf('labelOutlineTextureWidth', textureWidth);
       program.setUniformf('numLabelmaps', model.labelOutlineProperties.length);
 
+      for (const { property, arrayIndex } of model.labelOutlineProperties) {
+        const name = `labelOutlineSmoothing${arrayIndex}`;
+        if (program.isUniformUsed(name)) {
+          program.setUniformf(name, property.getLabelOutlineSmoothing());
+        }
+      }
       // Labels are read back at their value, whatever the texture's storage
       for (let i = 0; i < model.scalarTextures.length; i++) {
         const volInfo = model.scalarTextures[i].getVolumeInfo();
@@ -1020,13 +1133,16 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       // Set per-input tangent vectors (transformed to each input's texture space)
       for (let i = 0; i < model.currentValidInputs.length; i++) {
         const imageData = model.currentValidInputs[i].imageData;
-        const { tangent1: inputT1, tangent2: inputT2 } =
-          computeInputOutlineBasis(
-            imageData,
-            tangent1,
-            tangent2,
-            model._tmpTexelSize
-          );
+        const {
+          tangent1: inputT1,
+          tangent2: inputT2,
+          texelSize,
+        } = computeInputOutlineBasis(
+          imageData,
+          tangent1,
+          tangent2,
+          model._tmpTexelSize
+        );
 
         const t1Name = `outlineTangent1_${i}`;
         const t2Name = `outlineTangent2_${i}`;
@@ -1036,25 +1152,44 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
         if (program.isUniformUsed(t2Name)) {
           program.setUniform3fv(t2Name, inputT2);
         }
-      }
 
-      // Normalize by the finest axis so outlines respect anisotropic spacing
-      // without becoming visually thicker on coarse axes.
-      for (let i = 0; i < model.currentValidInputs.length; i++) {
-        const uniformName = `texelSize${i}`;
-        if (program.isUniformUsed(uniformName)) {
-          const imageData = model.currentValidInputs[i].imageData;
-          const { texelSize } = computeInputOutlineBasis(
-            imageData,
-            tangent1,
-            tangent2,
-            model._tmpTexelSize
+        if (program.isUniformUsed(`texelSize${i}`)) {
+          program.setUniform3fv(`texelSize${i}`, texelSize);
+        }
+        // Decide once per input. At high zoom, derivatives of large world
+        // positions can disagree about the slice axis between fragments.
+        const axisName = `labelSliceAxis${i}`;
+        if (program.isUniformUsed(axisName)) {
+          const [aligned, axis] = isVectorAxisAligned(
+            vec3.cross([], inputT1, inputT2)
           );
-          program.setUniform3fv(uniformName, texelSize);
+          program.setUniformi(axisName, aligned ? axis : -1);
         }
       }
     }
   };
+
+  // Specialize only when a label input switches paths. Moving the
+  // smoothing slider within the positive range only updates its uniform.
+  function getSmoothLabelInputMask() {
+    if (
+      model.renderable.getSlabThickness() > 0 ||
+      model.renderable.getSlicePolyData()
+    ) {
+      return 0;
+    }
+    let mask = 0;
+    for (const { property, arrayIndex } of model.labelOutlineProperties) {
+      if (
+        property.getLabelOutlineSmoothing() > 0 &&
+        model.scalarTextures[arrayIndex].getComponents() === 1 &&
+        property.getInterpolationType() === InterpolationType.NEAREST
+      ) {
+        mask |= 1 << arrayIndex;
+      }
+    }
+    return mask;
+  }
 
   publicAPI.getNeedToRebuildShaders = (cellBO, ren, actor) => {
     // has something changed that would require us to recreate the shader?
@@ -1068,6 +1203,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
     );
     const iComp = firstActorProperty.getIndependentComponents();
     const useLabelOutline = model.labelOutlineProperties.length > 0;
+    const smoothInputs = getSmoothLabelInputMask();
     const slabTh = model.renderable.getSlabThickness();
     const slabType = model.renderable.getSlabType();
     const slabTrap = model.renderable.getSlabTrapezoidIntegration();
@@ -1094,6 +1230,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
       cellBO.getProgram()?.getHandle() === 0 ||
       model.lastIndependentComponents !== iComp ||
       model.lastUseLabelOutline !== useLabelOutline ||
+      model.lastSmoothInputs !== smoothInputs ||
       model.lastNumValidInputs !== numValidInputs ||
       model.lastSlabThickness !== slabTh ||
       model.lastSlabType !== slabType ||
@@ -1105,6 +1242,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
         model.multiTexturePerVolumeEnabled;
       model.lastIndependentComponents = iComp;
       model.lastUseLabelOutline = useLabelOutline;
+      model.lastSmoothInputs = smoothInputs;
       model.lastNumValidInputs = numValidInputs;
       model.lastSlabThickness = slabTh;
       model.lastSlabType = slabType;
@@ -1144,11 +1282,28 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
     publicAPI.replaceShaderCoincidentOffset(shaders, ren, actor);
   };
 
+  // A standalone slice needs straight alpha. Multi-input blending uses
+  // premultiplied color so the shader can cover the background directly.
+  function smoothLabelCall(i, row, independent) {
+    const tc = independent ? `labelTexCoord${i}` : 'fragTexCoord';
+    const weighting = independent ? `height${i}, mix${i}` : '0.5, 1.0';
+    const target = independent ? 'convergentColor' : 'ink';
+    return `compositeSmoothLabel(volumeTexture[${i}], ${tc},
+          labelDx${i}, labelDy${i}, texelSize${i}, labelSliceAxis${i}, labelOutlineSmoothing${i},
+          (float(${row}) + 0.5) / numLabelmaps,
+          vec4(labelScale${i}, labelOffset${i}, ${weighting}),
+          vec4(cscale${i}, cshift${i}, pwfscale${i}, pwfshift${i}), ${target})`;
+  }
+
   // Helper to generate shader code for compositing multiple inputs
   // Some inputs may be labelmaps (with outline), others may be background images
   // labelmapInputs: array of input indices that are labelmaps (e.g., [0, 2])
   // totalInputs: total number of inputs (1-4)
-  function generateMultiInputCompositeShader(labelmapInputs, totalInputs) {
+  function generateMultiInputCompositeShader(
+    labelmapInputs,
+    totalInputs,
+    smoothInputs
+  ) {
     const rgba = ['r', 'g', 'b', 'a'];
     const allInputs = Array.from({ length: totalInputs }, (_, i) => i);
     const backgroundInputs = allInputs.filter(
@@ -1184,13 +1339,18 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
         const labelArrayIdx = labelmapInputs.indexOf(inputIdx);
 
         if (isLabelmap) {
+          // The native branch also handles neighborhoods with too many labels.
+          const useNative =
+            smoothInputs & (1 << inputIdx)
+              ? `!${smoothLabelCall(inputIdx, labelArrayIdx, true)} &&`
+              : '';
           return `
         // Process input ${inputIdx} as labelmap
         {
           float labelValue = tvalue.${rgba[inputIdx]};
           int segmentIndex = int(round(labelValue * labelScale${inputIdx} + labelOffset${inputIdx}));
 
-          if (segmentIndex > 0) {
+          if (${useNative} segmentIndex > 0) {
             float textureCoordinate = float(segmentIndex - 1) / labelOutlineTextureWidth;
             float labelmapRow = (float(${labelArrayIdx}) + 0.5) / numLabelmaps;
             float thicknessValue = texture2D(labelOutlineThicknessTexture, vec2(textureCoordinate, labelmapRow)).r;
@@ -1665,6 +1825,29 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
           vtkErrorMacro('Unsupported number of independent coordinates.');
       }
     }
+    const smoothInputs = getSmoothLabelInputMask();
+    if (smoothInputs) {
+      const derivatives = [];
+      for (let i = 0; i < numInputs; ++i) {
+        if (smoothInputs & (1 << i)) {
+          tcoordFSDec.push(
+            `uniform float labelOutlineSmoothing${i};`,
+            `uniform int labelSliceAxis${i};`
+          );
+          // Derivatives must be taken in uniform flow, before any early exits.
+          derivatives.push(
+            `vec3 labelDx${i} = mat3(WCTCMatrix${i}) * dFdx(vertexWCVSOutput.xyz);`,
+            `vec3 labelDy${i} = mat3(WCTCMatrix${i}) * dFdy(vertexWCVSOutput.xyz);`
+          );
+        }
+      }
+      tcoordFSDec.push(vtkLabelBoundary, smoothLabelOutline);
+      FSSource = vtkShaderProgram.substitute(
+        FSSource,
+        '//VTK::UniformFlow::Impl',
+        [...derivatives, '//VTK::UniformFlow::Impl']
+      ).result;
+    }
     if (slabThickness > 0.0) {
       tcoordFSDec = tcoordFSDec.concat([
         'uniform vec3 spacing;',
@@ -1736,7 +1919,11 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
 
       if (labelmapInputs.length > 0) {
         tcoordFSImpl = tcoordFSImpl.concat(
-          generateMultiInputCompositeShader(labelmapInputs, tNumComp)
+          generateMultiInputCompositeShader(
+            labelmapInputs,
+            tNumComp,
+            smoothInputs
+          )
         );
       } else {
         tcoordFSImpl = tcoordFSImpl.concat(generateWeightedSumShader(tNumComp));
@@ -1749,6 +1936,14 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
             tcoordFSImpl = tcoordFSImpl.concat(getSlabLabelOutlineImplLines());
           } else if (useLabelOutline) {
             tcoordFSImpl = tcoordFSImpl.concat([
+              ...(smoothInputs
+                ? [
+                    'vec4 ink = vec4(0.0);',
+                    `if (${smoothLabelCall(0, 0, false)}) {`,
+                    '  gl_FragData[0] = vec4(ink.rgb / max(ink.a, 1e-6), ink.a);',
+                    '} else {',
+                  ]
+                : []),
               ...splitStringOnEnter(`
                 // Label outline mode for single component
                 float centerValue = tvalue.r;
@@ -1805,6 +2000,7 @@ function vtkOpenGLImageResliceMapper(publicAPI, model) {
                   gl_FragData[0] = vec4(tColor, opacityToUse);
                 }
               `),
+              ...(smoothInputs ? ['}'] : []),
             ]);
           } else {
             tcoordFSImpl = tcoordFSImpl.concat([
@@ -2086,6 +2282,7 @@ const DEFAULT_VALUES = {
   lastHaveSeenDepthRequest: false,
   lastIndependentComponents: false,
   lastUseLabelOutline: false,
+  lastSmoothInputs: 0,
   lastNumValidInputs: 0,
   lastNumberOfComponents: 0,
   lastMultiTexturePerVolumeEnabled: false,

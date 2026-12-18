@@ -65,7 +65,6 @@ const slicePolyDataSource = vtkCylinderSource.newInstance({
 
 const actor = vtkImageSlice.newInstance();
 actor.setMapper(mapper);
-renderer.addActor(actor);
 
 const iStyle = vtkInteractorStyleImage.newInstance();
 iStyle.setInteractionMode('IMAGE3D');
@@ -249,6 +248,7 @@ function setImage(im, resolutionFactor = 2) {
   // Create and add labelmap as input 1 with different resolution
   labelMapImage = createLabelMapFromImage(im, resolutionFactor);
   mapper.addInputData(labelMapImage);
+  renderer.addActor(actor);
 
   console.log(
     `Source image resolution: ${im.getDimensions().join('x')}, ` +
@@ -338,6 +338,7 @@ labelPpty.setPiecewiseFunction(labelOfun);
 labelPpty.setUseLabelOutline(true);
 labelPpty.setLabelOutlineThickness([3, 3, 3, 3]);
 labelPpty.setLabelOutlineOpacity(1.0);
+labelPpty.setLabelOutlineSmoothing(viewAPI === 'WebGL' ? 0.79 : 0);
 labelPpty.setInterpolationType(InterpolationType.NEAREST);
 labelPpty.setIndependentComponents(true);
 labelPpty.setUseLookupTableScalarRange(true);
@@ -358,6 +359,7 @@ const params = {
   showLabelmap: true,
   useLabelOutline: true,
   outlineThickness: 3,
+  smoothing: labelPpty.getLabelOutlineSmoothing(),
   outlineOpacity: 1.0,
   fillOpacity: 0.2,
   labelmapResolution: 2,
@@ -429,7 +431,7 @@ gui
     applyInterpolation();
   });
 
-const slabModeCtrl = gui
+gui
   .add(params, 'slabEnabled')
   .name('Slab mode')
   .onChange((value) => {
@@ -495,6 +497,29 @@ labelmapFolder
     renderWindow.render();
   });
 
+if (viewAPI === 'WebGL') {
+  const smoothingControl = labelmapFolder
+    .add(params, 'smoothing', 0, 1, 0.01)
+    .name('Smoothing')
+    .onChange((value) => {
+      labelPpty.setLabelOutlineSmoothing(value);
+      renderWindow.render();
+    });
+  const syncSmoothing = () => {
+    const normal = slicePlane.getNormal();
+    const aligned = normal.some((n) => Math.abs(n) > 0.99999);
+    smoothingControl.enable(
+      params.showLabelmap &&
+        params.useLabelOutline &&
+        !params.slabEnabled &&
+        params.sliceFunction === 'plane' &&
+        aligned
+    );
+  };
+  gui.onChange(syncSmoothing);
+  slicePlane.onModified(syncSmoothing);
+}
+
 labelmapFolder
   .add(params, 'outlineThickness', 1, 10, 1)
   .name('Outline Thickness')
@@ -528,8 +553,7 @@ vtkResourceLoader
   .loadScript(
     'https://cdn.jsdelivr.net/npm/itk-wasm@1.0.0-b.8/dist/umd/itk-wasm.js'
   )
-  .then(update)
-  .then(() => slabModeCtrl.setValue(true));
+  .then(update);
 
 // -----------------------------------------------------------
 // Make some variables global so that you can inspect and

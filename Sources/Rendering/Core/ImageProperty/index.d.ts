@@ -20,6 +20,7 @@ export interface IImagePropertyInitialValues {
   componentData?: IComponentData[];
   useLookupTableScalarRange?: boolean;
   useLabelOutline?: boolean;
+  labelOutlineSmoothing?: number;
   labelOutlineThickness?: number | number[];
   labelOutlineOpacity?: number | number[];
 }
@@ -107,6 +108,34 @@ export interface vtkImageProperty extends vtkObject {
   getUseLabelOutline(): boolean;
 
   /**
+   * Smooth the displayed outline and fill of a single-component labelmap
+   * in WebGL 2. This can move the visible edge. Set the strength to zero
+   * to inspect the original voxels. The source label IDs are unchanged.
+   *
+   * Enable label outlines and nearest-neighbor interpolation on the label
+   * property. ImageMapper also requires independent components to be off
+   * (the default). ImageResliceMapper supports independent label overlays.
+   * Its plane must align with an axis of the label grid. The smoothing
+   * footprint accounts for the in-plane spacing, including thick slices.
+   * Width is approximate at curves and junctions. More than four labels
+   * in the filter, oblique or curved slices, slabs and WebGPU use native
+   * rendering. Wide outlines on zoomed-out ImageMapper views use a bounded
+   * sample grid. Small features between samples can lose their outline.
+   *
+   * @example
+   * ```js
+   * const labels = actor.getProperty(1); // label overlay on input 1
+   * labels.setInterpolationTypeToNearest();
+   * labels.setUseLabelOutline(true);
+   * labels.setLabelOutlineSmoothing(0.8);
+   * ```
+   * @param strength Smoothing strength clamped to [0, 1]. Defaults to 0 (off).
+   */
+  setLabelOutlineSmoothing(strength: number): boolean;
+  /** Get the current label outline smoothing strength. */
+  getLabelOutlineSmoothing(): number;
+
+  /**
    * Set opacity of the label outline.
    *
    * Opacity must be between 0 and 1.
@@ -140,9 +169,10 @@ export interface vtkImageProperty extends vtkObject {
    * it will be used for all the segments. If an array is provided, it indicates
    * the thickness for each segment index. For instance if you have a labelmap
    * with 3 segments (0: background 1: liver 2: tumor), you can set the thickness
-   * to [2,4] to have a thicker outline for the tumor (thickness 4). It should be
-   * noted that the thickness is in pixel and also the first array value will
-   * control the default thickness for all labels when 0 or not specified.
+   * to [2,4] to have a thicker outline for the tumor (thickness 4).
+   * ImageMapper measures thickness in screen pixels. ImageResliceMapper
+   * measures it in units of the smallest label voxel spacing. The first
+   * array value supplies the default thickness for unspecified labels.
    *
    * @param {Number | Number[]} labelOutlineThickness
    */
@@ -259,22 +289,35 @@ export interface vtkImageProperty extends vtkObject {
   getUseLookupTableScalarRange(): boolean;
 
   /**
-   * Informs the mapper to only update the specified extents at the next render.
+   * Replace the regions to upload on the next render. Call scalars.dataChange()
+   * after editing the array. Supply all changed regions to each property that
+   * displays it. An empty list requests a full upload of changed data.
    *
-   * If there are zero extents, the mapper updates the entire volume texture.
-   * Otherwise, the mapper will only update the texture by the specified extents
-   * during the next render call.
-   *
-   * This array is cleared after a successful render.
-   * @param extents
+   * The OpenGL reslice mapper clips regions to the texture bounds before
+   * computing scalar ranges and uploading pixels. If no region intersects
+   * a changed volume, it refreshes the whole texture.
+   * The mapper clears the list after a successful upload.
+   * @param extents Inclusive [xmin, xmax, ymin, ymax, zmin, zmax] bounds.
    */
   setUpdatedExtents(extents: Extent[]): boolean;
 
   /**
-   * Retrieves the updated extents.
-   *
-   * This array is cleared after every successful render.
+   * Append one changed region without dropping edits made since the last
+   * render. Useful when a linked view can skip a frame. Copies the bounds.
+   * For example, after each brush edit, mark the scalar data as changed
+   * and queue the edit on every property that displays the same labelmap.
+   * @example
+   * ```js
+   * scalars.dataChange();
+   * for (const property of labelProperties) {
+   *   property.addUpdatedExtent([xmin, xmax, ymin, ymax, zmin, zmax]);
+   * }
+   * ```
+   * @returns True if the region was added to the pending list.
    */
+  addUpdatedExtent(extent: Extent): boolean;
+
+  /** Get the regions awaiting upload. Treat the returned list as read-only. */
   getUpdatedExtents(): Extent[];
 }
 

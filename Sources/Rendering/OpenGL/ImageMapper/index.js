@@ -17,6 +17,8 @@ import { InterpolationType } from 'vtk.js/Sources/Rendering/Core/ImageProperty/C
 
 import { getTransferFunctionsHash } from 'vtk.js/Sources/Rendering/OpenGL/RenderWindow/resourceSharingHelper';
 
+import vtkLabelBoundary from 'vtk.js/Sources/Rendering/OpenGL/glsl/vtkLabelBoundary.glsl';
+import smoothLabelOutline from './smoothLabelOutline.glsl';
 import vtkPolyDataVS from 'vtk.js/Sources/Rendering/OpenGL/glsl/vtkPolyDataVS.glsl';
 import vtkPolyDataFS from 'vtk.js/Sources/Rendering/OpenGL/glsl/vtkPolyDataFS.glsl';
 import vtkReplacementShaderMapper from 'vtk.js/Sources/Rendering/OpenGL/ReplacementShaderMapper';
@@ -280,6 +282,13 @@ function vtkOpenGLImageMapper(publicAPI, model) {
 
     // check for the outline thickness and opacity
     const vtkImageLabelOutline = actor.getProperty().getUseLabelOutline();
+    const smoothLabels =
+      vtkImageLabelOutline &&
+      !iComps &&
+      tNumComp === 1 &&
+      actor.getProperty().getInterpolationType() ===
+        InterpolationType.NEAREST &&
+      actor.getProperty().getLabelOutlineSmoothing() > 0;
     if (vtkImageLabelOutline === true) {
       FSSource = vtkShaderProgram.substitute(
         FSSource,
@@ -327,6 +336,7 @@ function vtkOpenGLImageMapper(publicAPI, model) {
           '  if (axis == 1) return coord.xz;',
           '  if (axis == 2) return coord.xy;',
           '}',
+          ...(smoothLabels ? [vtkLabelBoundary, smoothLabelOutline] : []),
           '#endif',
         ]
       ).result;
@@ -385,6 +395,12 @@ function vtkOpenGLImageMapper(publicAPI, model) {
                 `
                 #ifdef vtkImageLabelOutlineOn
                   vec3 centerPosIS = fragCoordToIndexSpace(gl_FragCoord);
+                  #ifdef vtkSmoothLabelOutlineOn
+                  vec4 smoothed;
+                  if (smoothLabelBoundary(getSliceCoords(centerPosIS, sliceAxis), smoothed)) {
+                    gl_FragData[0] = smoothed;
+                  } else {
+                  #endif
                   float centerValue = texture2D(texture1, getSliceCoords(centerPosIS, sliceAxis)).r;
                   bool pixelOnBorder = false;
                   vec3 tColor = texture2D(colorTexture1, vec2(centerValue * cscale0 + cshift0, 0.5)).rgb;
@@ -426,6 +442,9 @@ function vtkOpenGLImageMapper(publicAPI, model) {
                   else {
                     gl_FragData[0] = vec4(tColor, opacityToUse);
                   }
+                  #ifdef vtkSmoothLabelOutlineOn
+                  }
+                  #endif
                 #else
                   float intensity = texture2D(texture1, tcoordVCVSOutput).r;
                   vec3 tcolor = texture2D(colorTexture1, vec2(intensity * cscale0 + cshift0, 0.5)).rgb;
@@ -769,6 +788,14 @@ function vtkOpenGLImageMapper(publicAPI, model) {
       // Labels are read back at their value, whatever the texture's storage
       cellBO.getProgram().setUniformf('labelScale', oglShiftScale.scale);
       cellBO.getProgram().setUniformf('labelShift', oglShiftScale.shift);
+      if (cellBO.getProgram().isUniformUsed('labelOutlineSmoothing')) {
+        cellBO
+          .getProgram()
+          .setUniformf(
+            'labelOutlineSmoothing',
+            actor.getProperty().getLabelOutlineSmoothing()
+          );
+      }
     }
 
     if (model.renderable.getNumberOfClippingPlanes()) {

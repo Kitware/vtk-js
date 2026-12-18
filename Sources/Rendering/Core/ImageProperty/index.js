@@ -6,6 +6,10 @@ const { vtkErrorMacro } = macro;
 
 const VTK_MAX_VRCOMP = 4;
 
+function clampSmoothing(strength) {
+  return Number.isFinite(strength) ? Math.max(0, Math.min(strength, 1)) : 0;
+}
+
 // ----------------------------------------------------------------------------
 // vtkImageProperty methods
 // ----------------------------------------------------------------------------
@@ -13,6 +17,27 @@ const VTK_MAX_VRCOMP = 4;
 function vtkImageProperty(publicAPI, model) {
   // Set our className
   model.classHierarchy.push('vtkImageProperty');
+
+  // A producer can either replace the full dirty list or queue each dab.
+  // Copy the bounds since a brush may reuse the same array on every move.
+  const setExtents = publicAPI.setUpdatedExtents;
+  let pendingKeys;
+  publicAPI.setUpdatedExtents = (extents) => {
+    pendingKeys = undefined;
+    return setExtents(extents?.map((extent) => extent.slice()) ?? []);
+  };
+
+  publicAPI.addUpdatedExtent = (extent) => {
+    const pending = model.updatedExtents;
+    if (!pending.length) return setExtents([extent.slice()]);
+    pendingKeys ??= new Set(pending.map((e) => e.join(',')));
+    const key = extent.join(',');
+    if (pendingKeys.has(key)) return false;
+    pendingKeys.add(key);
+    pending.push(extent.slice());
+    publicAPI.modified();
+    return true;
+  };
 
   publicAPI.getMTime = () => {
     let mTime = model.mtime;
@@ -36,6 +61,10 @@ function vtkImageProperty(publicAPI, model) {
 
     return mTime;
   };
+
+  const setSmoothing = publicAPI.setLabelOutlineSmoothing;
+  publicAPI.setLabelOutlineSmoothing = (strength) =>
+    setSmoothing(clampSmoothing(strength));
 
   // Set the color of a volume to an RGB transfer function
   publicAPI.setRGBTransferFunction = (index = 0, func = null) => {
@@ -144,6 +173,7 @@ const defaultValues = (initialValues) => ({
   labelOutlineOpacity: 1.0,
   updatedExtents: [],
   ...initialValues,
+  labelOutlineSmoothing: clampSmoothing(initialValues.labelOutlineSmoothing),
 });
 
 // ----------------------------------------------------------------------------
@@ -175,6 +205,7 @@ export function extend(publicAPI, model, initialValues = {}) {
     'opacity',
     'useLookupTableScalarRange',
     'useLabelOutline',
+    'labelOutlineSmoothing',
     'labelOutlineOpacity',
     'updatedExtents',
   ]);
