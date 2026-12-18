@@ -43,7 +43,7 @@ export interface IWebGPUShaderCacheInitialValues {
 export interface vtkWebGPUShaderCache extends vtkObject {
   /**
    * Get the shader module for a description, creating and caching it when no
-   * module with the same type and hash was built yet.
+   * module with the same code was built yet.
    * @param {vtkWebGPUShaderDescription} shaderDesc
    */
   getShaderModule(
@@ -95,7 +95,7 @@ export function newInstance(
 ): vtkWebGPUShaderCache;
 
 /**
- * Caches the shader modules of a device, keyed by shader type and hash.
+ * Caches the shader modules of a device, keyed by shader code.
  */
 export declare const vtkWebGPUShaderCache: {
   newInstance: typeof newInstance;
