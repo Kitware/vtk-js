@@ -141,15 +141,15 @@ it.skipIf(!__VTK_TEST_WEBGPU__)(
   'averages only the samples inside the image',
   async () => {
     const gc = testUtils.createGarbageCollector();
-    // Only the samples at y = 1, 3, 5, 7 are inside: they average 3.5,
-    // while counting the outside ones as the edge texels gives about 2.3
+    // Only the samples at y = 1, 3, 5, 7 are inside: they average 4,
+    // while counting the outside ones as the edge texels gives about 2.6
     const red = await renderProjectedValue(gc, (_i, j) => j, {
       mode: ProjectionMode.AVERAGE,
       slabThickness: 16,
       centerlineY: 1,
     });
-    expect(red).toBeGreaterThan(80);
-    expect(red).toBeLessThan(100);
+    expect(red).toBeGreaterThan(90);
+    expect(red).toBeLessThan(115);
     gc.releaseResources();
   }
 );
@@ -158,15 +158,15 @@ it.skipIf(!__VTK_TEST_WEBGPU__).each(projectionModes)(
   'uses the center value when no %s sample is inside the image',
   async (_name, mode) => {
     const gc = testUtils.createGarbageCollector();
-    // Both samples are outside; the center, y = 1, reads 0.5
+    // Both samples are outside; the center, y = 1, reads 1
     const red = await renderProjectedValue(gc, (_i, j) => j, {
       mode,
       slabThickness: 40,
       numberOfSamples: 2,
       centerlineY: 1,
     });
-    expect(red).toBeGreaterThan(5);
-    expect(red).toBeLessThan(25);
+    expect(red).toBeGreaterThan(15);
+    expect(red).toBeLessThan(35);
     gc.releaseResources();
   }
 );

@@ -1262,12 +1262,20 @@ function vtkOpenGLImageCPRMapper(publicAPI, model) {
     // getWorldToIndex is badly named and is in fact modelToIndex
     // MCIC -> Model coordinates to index coordinates
     // MCTC -> Model coordinates to texture coordinates
+    // Voxel i of an extent starting at e is the texel centered at
+    // (i - e + 0.5) / n, so [0, 1] covers the voxel cells [e - 0.5, e + n - 0.5]
     const image = model.currentImageDataInput;
     const MCICMatrix = image.getWorldToIndex();
+    const extent = image.getExtent();
     const ICTCMatrix = mat4.fromScaling(
       new Float32Array(16),
       vec3.inverse([], image.getDimensions())
     );
+    mat4.translate(ICTCMatrix, ICTCMatrix, [
+      0.5 - extent[0],
+      0.5 - extent[2],
+      0.5 - extent[4],
+    ]);
     const MCTCMatrix = mat4.mul(ICTCMatrix, ICTCMatrix, MCICMatrix);
     program.setUniformMatrix('MCTCMatrix', MCTCMatrix);
 
