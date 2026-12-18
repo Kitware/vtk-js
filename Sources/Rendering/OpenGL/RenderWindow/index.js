@@ -383,6 +383,7 @@ function vtkOpenGLRenderWindow(publicAPI, model) {
     }
     if (!result) {
       vtkErrorMacro('no WebGL2 context');
+      throw new Error('no WebGL2 context');
     }
 
     return new Proxy(result, getCachingContextHandler());
