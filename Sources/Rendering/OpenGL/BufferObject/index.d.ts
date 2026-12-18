@@ -48,7 +48,9 @@ export interface vtkOpenGLBufferObject extends vtkObject {
   generateBuffer(type: ObjectType): boolean;
 
   /**
-   * Uploads data to the buffer object.
+   * Uploads data to the buffer object. A vertex buffer (ARRAY_BUFFER) is
+   * allocated 256 bytes larger than the data, so that drivers that fetch
+   * vertices only by whole strides still read its last vertex.
    * @param data The data to be uploaded.
    * @param type The type of the data.
    * @returns {boolean} Whether the upload was successful.
