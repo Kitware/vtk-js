@@ -41,6 +41,24 @@ export function getUV(transformKey, transforms, hasTcoord1) {
   return uvSet;
 }
 
+/**
+ * The view the mapper bound for the texture with the given label, or
+ * undefined when it bound none.
+ */
+export function findTextureView(textureViews, label) {
+  return textureViews.find((view) => view.getLabel?.() === label);
+}
+
+/**
+ * The view dimension that texture coordinates with the given number of
+ * components sample. One or two components sample a 2D texture, also one with
+ * one row, one column or one texel; one component samples its first row.
+ * Three components sample a volume.
+ */
+export function getTCoordDimension(components) {
+  return { 1: '2d', 2: '2d', 3: '3d' }[components];
+}
+
 export default {
   getMaterialFeatureFlags,
   getUV,

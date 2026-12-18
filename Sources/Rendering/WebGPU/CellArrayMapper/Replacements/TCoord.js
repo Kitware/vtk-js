@@ -1,7 +1,11 @@
 import vtkWebGPUShaderCache from 'vtk.js/Sources/Rendering/WebGPU/ShaderCache';
 import vtkWebGPUTypes from 'vtk.js/Sources/Rendering/WebGPU/Types';
 import vtkProperty from 'vtk.js/Sources/Rendering/Core/Property';
-import { getUV } from 'vtk.js/Sources/Rendering/WebGPU/CellArrayMapper/Helpers';
+import {
+  findTextureView,
+  getTCoordDimension,
+  getUV,
+} from 'vtk.js/Sources/Rendering/WebGPU/CellArrayMapper/Helpers';
 
 const { Shading } = vtkProperty;
 
@@ -56,52 +60,43 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
 
   const uv = (transformKey) => getUV(transformKey, transforms, hasTcoord1);
 
-  // Only an HTML image loads after it is set, so only an image texture
-  // must wait for imageLoaded. The other sources have their data at once.
-  const isTextureReady = (texture) => {
-    if (texture.getImage?.()) {
-      return !!texture.getImageLoaded?.();
-    }
-    return true;
-  };
+  // The shader samples a texture only through a view the mapper bound, and
+  // only when the view has the dimension the texture coordinates address, so
+  // the shader always matches the bindings. A texture without a source, or
+  // one that is not uploaded yet, has no view.
+  const tcoordDimension = getTCoordDimension(numComp);
+  const boundDimension = (label) =>
+    findTextureView(model.textureViews, label)?.getDimension?.();
 
-  const isSampleableTexture = (texture) =>
-    !!texture &&
-    isTextureReady(texture) &&
-    texture.getDimensionality?.() === numComp;
+  // There is no texture when the property does not use it, as with the PBR
+  // textures of a property without PBR shading.
+  const isSampleableTexture = (texture, label) =>
+    !!texture && boundDimension(label) === tcoordDimension;
 
   const usedTextures = [];
-  const addTextureSample = (texture, sampleCode) => {
-    if (isSampleableTexture(texture)) {
+  const addTextureSample = (texture, label, sampleCode) => {
+    if (isSampleableTexture(texture, label)) {
       usedTextures.push(sampleCode);
     }
   };
 
-  const diffuseTexture = ppty.getDiffuseTexture?.();
-
   // A cube map is sampled with the 3D direction in the texture coordinates.
   // The UV transforms are 2D only, so they do not apply to it. The bound view
-  // tells if the texture manager made a cube map, so the shader always
-  // matches the binding, also when the texture coordinates have less than
-  // three components.
-  const diffuseIsCubeMap = model.textureViews.some(
-    (view) =>
-      view.getLabel?.() === 'DiffuseTexture' && view.getDimension?.() === 'cube'
-  );
+  // tells if the texture manager made a cube map, also when the texture
+  // coordinates have less than three components.
+  const diffuseView = findTextureView(model.textureViews, 'DiffuseTexture');
+  const diffuseDimension = diffuseView?.getDimension?.();
+  const diffuseIsCubeMap = diffuseDimension === 'cube';
 
-  const diffuseSources = [diffuseTexture, actor.getTextures()[0]];
-  if (diffuseIsCubeMap || diffuseSources.some(isSampleableTexture)) {
+  if (diffuseIsCubeMap || diffuseDimension === tcoordDimension) {
     // As in the OpenGL backend, one component is luminance and two
     // components are luminance and alpha. A view with a swizzle already
     // remaps the channels.
-    const diffuseIndex = model.textureViews.findIndex(
-      (view) => view.getLabel?.() === 'DiffuseTexture'
-    );
-    const diffuseView = model.textureViews[diffuseIndex];
-    const diffuseComponents =
-      model.textures[diffuseIndex]?.getNumberOfComponents?.() ?? 4;
+    const diffuseTexture =
+      model.textures[model.textureViews.indexOf(diffuseView)];
+    const diffuseComponents = diffuseTexture?.getNumberOfComponents?.() ?? 4;
     let swizzle = '';
-    if (!diffuseView?.getSwizzle?.()) {
+    if (!diffuseView.getSwizzle?.()) {
       if (diffuseComponents === 1) {
         swizzle = '.rrra';
       } else if (diffuseComponents === 2) {
@@ -134,7 +129,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   const normalTexture = isPBR ? ppty.getNormalTexture?.() : null;
 
   // ORM texture support: if present, sample R/G/B for AO/Roughness/Metallic
-  if (isSampleableTexture(ormTexture)) {
+  if (isSampleableTexture(ormTexture, 'ORMTexture')) {
     const ormUV = uv('rm');
     usedTextures.push(
       `let ormSample = textureSample(ORMTexture, ORMTextureSampler, ${ormUV});`,
@@ -142,7 +137,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
       `_roughnessMap = ormSample.ggga;`,
       `_metallicMap = ormSample.bbba;`
     );
-  } else if (isSampleableTexture(rmTexture)) {
+  } else if (isSampleableTexture(rmTexture, 'RMTexture')) {
     const rmUV = uv('rm');
     usedTextures.push(
       `let rmSample = textureSample(RMTexture, RMTextureSampler, ${rmUV});`,
@@ -153,6 +148,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
     // AO is separate from RM - sample it independently
     addTextureSample(
       ambientOcclusionTexture,
+      'AmbientOcclusionTexture',
       `_ambientOcclusionMap = textureSample(AmbientOcclusionTexture, AmbientOcclusionTextureSampler, ${uv(
         'ao'
       )}).rrra;`
@@ -160,18 +156,21 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   } else {
     addTextureSample(
       roughnessTexture,
+      'RoughnessTexture',
       `_roughnessMap = textureSample(RoughnessTexture, RoughnessTextureSampler, ${uv(
         'rm'
       )}).ggga;`
     );
     addTextureSample(
       metallicTexture,
+      'MetallicTexture',
       `_metallicMap = textureSample(MetallicTexture, MetallicTextureSampler, ${uv(
         'rm'
       )}).bbba;`
     );
     addTextureSample(
       ambientOcclusionTexture,
+      'AmbientOcclusionTexture',
       `_ambientOcclusionMap = textureSample(AmbientOcclusionTexture, AmbientOcclusionTextureSampler, ${uv(
         'ao'
       )}).rrra;`
@@ -179,12 +178,14 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   }
   addTextureSample(
     emissionTexture,
+    'EmissionTexture',
     `_emissionMap = textureSample(EmissionTexture, EmissionTextureSampler, ${uv(
       'emission'
     )});`
   );
   addTextureSample(
     normalTexture,
+    'NormalTexture',
     `_normalMap = textureSample(NormalTexture, NormalTextureSampler, ${uv(
       'normal'
     )});`
@@ -193,6 +194,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   const anisotropyTexture = isPBR ? ppty.getAnisotropyTexture?.() : null;
   addTextureSample(
     anisotropyTexture,
+    'AnisotropyTexture',
     `_anisotropyMap = textureSample(AnisotropyTexture, AnisotropyTextureSampler, ${uv(
       'anisotropy'
     )});`
@@ -201,12 +203,14 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   const coatTexture = isPBR ? ppty.getCoatTexture?.() : null;
   addTextureSample(
     coatTexture,
+    'CoatTexture',
     `_coatMap = textureSample(CoatTexture, CoatTextureSampler, ${uv('coat')});`
   );
 
   const coatRoughnessTexture = isPBR ? ppty.getCoatRoughnessTexture?.() : null;
   addTextureSample(
     coatRoughnessTexture,
+    'CoatRoughnessTexture',
     `_coatRoughnessMap = textureSample(CoatRoughnessTexture, CoatRoughnessTextureSampler, ${uv(
       'coatRoughness'
     )});`
@@ -215,6 +219,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   const coatNormalTexture = isPBR ? ppty.getCoatNormalTexture?.() : null;
   addTextureSample(
     coatNormalTexture,
+    'CoatNormalTexture',
     `_coatNormalMap = textureSample(CoatNormalTexture, CoatNormalTextureSampler, ${uv(
       'coatNormal'
     )});`
@@ -223,6 +228,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   const displacementTexture = ppty.getDisplacementTexture?.();
   addTextureSample(
     displacementTexture,
+    'DisplacementTexture',
     `_displacementMap = textureSample(DisplacementTexture, DisplacementTextureSampler, ${uv(
       'displacement'
     )});`
@@ -231,6 +237,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   const transmissionTexture = isPBR ? ppty.getTransmissionTexture?.() : null;
   addTextureSample(
     transmissionTexture,
+    'TransmissionTexture',
     `_transmissionMap = textureSample(TransmissionTexture, TransmissionTextureSampler, ${uv(
       'transmission'
     )});`
@@ -239,6 +246,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   const thicknessTexture = isPBR ? ppty.getThicknessTexture?.() : null;
   addTextureSample(
     thicknessTexture,
+    'ThicknessTexture',
     `_thicknessMap = textureSample(ThicknessTexture, ThicknessTextureSampler, ${uv(
       'thickness'
     )});`
@@ -247,6 +255,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   const iridescenceTexture = isPBR ? ppty.getIridescenceTexture?.() : null;
   addTextureSample(
     iridescenceTexture,
+    'IridescenceTexture',
     `_iridescenceMap = textureSample(IridescenceTexture, IridescenceTextureSampler, ${uv(
       'iridescence'
     )});`
@@ -257,6 +266,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
     : null;
   addTextureSample(
     iridescenceThicknessTexture,
+    'IridescenceThicknessTexture',
     `_iridescenceThicknessMap = textureSample(IridescenceThicknessTexture, IridescenceThicknessTextureSampler, ${uv(
       'iridescenceThickness'
     )});`
@@ -266,6 +276,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   const sheenColorTexture = isPBR ? ppty.getSheenColorTexture?.() : null;
   addTextureSample(
     sheenColorTexture,
+    'SheenColorTexture',
     `_sheenColorMap = textureSample(SheenColorTexture, SheenColorTextureSampler, ${uv(
       'sheenColor'
     )});`
@@ -275,6 +286,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
     : null;
   addTextureSample(
     sheenRoughnessTexture,
+    'SheenRoughnessTexture',
     `_sheenRoughnessMap = textureSample(SheenRoughnessTexture, SheenRoughnessTextureSampler, ${uv(
       'sheenRoughness'
     )});`
@@ -286,6 +298,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
     : null;
   addTextureSample(
     diffTransTexture,
+    'DiffuseTransmissionTexture',
     `_diffuseTransmissionMap = textureSample(DiffuseTransmissionTexture, DiffuseTransmissionTextureSampler, ${uv(
       'diffuseTransmission'
     )});`
@@ -295,6 +308,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
     : null;
   addTextureSample(
     diffTransColorTexture,
+    'DiffuseTransmissionColorTexture',
     `_diffuseTransmissionColorMap = textureSample(DiffuseTransmissionColorTexture, DiffuseTransmissionColorTextureSampler, ${uv(
       'diffuseTransmissionColor'
     )});`
@@ -304,6 +318,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   const specularTexture = isPBR ? ppty.getSpecularTexture?.() : null;
   addTextureSample(
     specularTexture,
+    'SpecularTexture',
     `_specularMap = textureSample(SpecularTexture, SpecularTextureSampler, ${uv(
       'specular'
     )});`
@@ -311,6 +326,7 @@ function replaceShaderTCoord(publicAPI, model, hash, pipeline, vertexInput) {
   const specularColorTexture = isPBR ? ppty.getSpecularColorTexture?.() : null;
   addTextureSample(
     specularColorTexture,
+    'SpecularColorTexture',
     `_specularColorMap = textureSample(SpecularColorTexture, SpecularColorTextureSampler, ${uv(
       'specularColor'
     )});`
