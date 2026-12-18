@@ -26,7 +26,9 @@ Generate the the opengl buffer for this handle.
 
 Upload data to the buffer object. The internal buffer object type must match the type or be
 uninitialized. The data param must be a typed array and contain tightly packed values
-accessible by the index operator ([]).
+accessible by the index operator ([]). A vertex buffer (ARRAY_BUFFER) is allocated 256 bytes
+larger than the data, so that drivers that fetch vertices only by whole strides still read
+its last vertex.
 
 ### bind()
 

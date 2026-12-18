@@ -3,6 +3,15 @@ import Constants from 'vtk.js/Sources/Rendering/OpenGL/BufferObject/Constants';
 
 const { ObjectType } = Constants;
 
+// Bytes allocated after the data of a vertex buffer. With robust buffer
+// access, a Vulkan driver may fetch only the whole strides that fit in a
+// vertex binding, and WebGL on Vulkan may bind each attribute from its own
+// offset. The last vertex of a buffer that ends right after it then reads
+// zeros for every attribute that does not start at byte 0 of the vertex, as
+// seen on a Galaxy S24 with a Samsung Xclipse 940 GPU. WebGL limits a stride
+// to 255 bytes, so this is more than one whole vertex of any layout.
+const VERTEX_BUFFER_PADDING = 256;
+
 // ----------------------------------------------------------------------------
 // Global methods
 // ----------------------------------------------------------------------------
@@ -70,13 +79,17 @@ function vtkOpenGLBufferObject(publicAPI, model) {
       error = 'Trying to upload array buffer to incompatible buffer.';
       return false;
     }
-    model.context.bindBuffer(convertType(internalType), internalHandle);
-    model.context.bufferData(
-      convertType(internalType),
-      data,
-      model.context.STATIC_DRAW
-    );
-    model.allocatedGPUMemoryInBytes = data.length * data.BYTES_PER_ELEMENT;
+    const target = convertType(internalType);
+    let size = data.length * data.BYTES_PER_ELEMENT;
+    model.context.bindBuffer(target, internalHandle);
+    if (target === model.context.ARRAY_BUFFER) {
+      size += VERTEX_BUFFER_PADDING;
+      model.context.bufferData(target, size, model.context.STATIC_DRAW);
+      model.context.bufferSubData(target, 0, data);
+    } else {
+      model.context.bufferData(target, data, model.context.STATIC_DRAW);
+    }
+    model.allocatedGPUMemoryInBytes = size;
     dirty = false;
     return true;
   };
