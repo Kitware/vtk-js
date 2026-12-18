@@ -493,6 +493,7 @@ function vtkOpenGLTexture(publicAPI, model) {
     model.internalFormat = 0;
     model._forceInternalFormat = false;
     model.openGLDataType = 0;
+    model.canUseHalfFloat = false;
   };
 
   //----------------------------------------------------------------------------
