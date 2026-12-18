@@ -39,6 +39,9 @@ function vtkWebGPURenderer(publicAPI, model) {
   // Set our className
   model.classHierarchy.push('vtkWebGPURenderer');
 
+  // the number of lights the storage buffer is laid out for
+  let ssboLightCount = null;
+
   // Builds myself.
   publicAPI.buildPass = (prepass) => {
     if (prepass) {
@@ -245,14 +248,19 @@ function vtkWebGPURenderer(publicAPI, model) {
 
       // Im not sure how correct this is, but this is what the example does
       // https://kitware.github.io/vtk-js/api/Rendering_WebGPU_VolumePassFSQ.html
-      model.SSBO.clearData();
-      model.SSBO.setNumberOfInstances(lights.length);
+      // Lay out only when the light count changes. Writing in place keeps
+      // the buffer and the renderer bind group while the camera moves lights.
+      if (ssboLightCount !== lights.length) {
+        model.SSBO.clearData();
+        model.SSBO.setNumberOfInstances(lights.length);
 
-      model.SSBO.addEntry('LightPos', 'vec4<f32>'); // Position
-      model.SSBO.addEntry('LightDir', 'vec4<f32>'); // Direction
-      model.SSBO.addEntry('LightColor', 'vec4<f32>'); // Color (r, g, b, intensity)
-      model.SSBO.addEntry('LightData', 'vec4<f32>'); // Other data (type, etc, etc, etc)
-      model.SSBO.addEntry('LightAttenuation', 'vec4<f32>');
+        model.SSBO.addEntry('LightPos', 'vec4<f32>'); // Position
+        model.SSBO.addEntry('LightDir', 'vec4<f32>'); // Direction
+        model.SSBO.addEntry('LightColor', 'vec4<f32>'); // Color (r, g, b, intensity)
+        model.SSBO.addEntry('LightData', 'vec4<f32>'); // Other data (type, etc, etc, etc)
+        model.SSBO.addEntry('LightAttenuation', 'vec4<f32>');
+        ssboLightCount = lights.length;
+      }
 
       model.SSBO.setAllInstancesFromArray('LightPos', lightPosArray);
       model.SSBO.setAllInstancesFromArray('LightDir', lightDirArray);
