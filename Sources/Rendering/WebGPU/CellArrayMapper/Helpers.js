@@ -1,3 +1,34 @@
+import vtkWebGPUTypes from 'vtk.js/Sources/Rendering/WebGPU/Types';
+
+/**
+ * The WGSL texture coordinate with which the vertex shader samples the
+ * displacement texture, or undefined when the mesh is not displaced.
+ *
+ * The decision follows the view the mapper bound, as the fragment texture
+ * sampling does, so the shader always matches the bindings. The vertex shader
+ * displaces only through a 2D texture, and needs normals to move the vertices
+ * along.
+ */
+export function getDisplacementTCoord(textureViews, vertexInput) {
+  if (
+    !vertexInput.hasAttribute('tcoord') ||
+    !vertexInput.hasAttribute('normalMC')
+  ) {
+    return undefined;
+  }
+  const components = vtkWebGPUTypes.getNumberOfComponentsFromBufferFormat(
+    vertexInput.getBuffer('tcoord').getArrayInformation()[0].format
+  );
+  const dimension = findTextureView(
+    textureViews,
+    'DisplacementTexture'
+  )?.getDimension?.();
+  if (dimension !== '2d' || getTCoordDimension(components) !== dimension) {
+    return undefined;
+  }
+  return components === 1 ? 'vec2<f32>(tcoord, 0.0)' : 'tcoord';
+}
+
 export function getMaterialFeatureFlags(property) {
   const sheenColor = property.getSheenColorFactor?.() ?? [0, 0, 0];
   const specularColor = property.getSpecularColorFactor?.() ?? [1, 1, 1];

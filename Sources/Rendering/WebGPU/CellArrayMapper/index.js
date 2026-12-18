@@ -831,18 +831,6 @@ function vtkWebGPUCellArrayMapper(publicAPI, model) {
       if (ppty) {
         const isPBR = ppty.getInterpolation?.() === Shading.PBR;
         const isEnabled = (value) => (value ? 1 : 0);
-        const tcoordBuffer = model.vertexInput.getBuffer('tcoord');
-        const tcoordComponents = tcoordBuffer
-          ? vtkWebGPUTypes.getNumberOfComponentsFromBufferFormat(
-              tcoordBuffer.getArrayInformation()[0].format
-            )
-          : 0;
-        const displacementTexture = ppty.getDisplacementTexture?.();
-        const hasDisplacement =
-          displacementTexture?.getImageLoaded?.() &&
-          displacementTexture.getDimensionality?.() === tcoordComponents &&
-          model.vertexInput.hasAttribute('normalMC') &&
-          !!tcoordBuffer;
         const {
           hasAnisotropy,
           hasClearCoat,
@@ -876,7 +864,6 @@ function vtkWebGPUCellArrayMapper(publicAPI, model) {
           `nm${isEnabled(ppty.getNormalTexture?.())}`,
           `cnm${isEnabled(hasCoatNormalTexture)}`,
           `vol${isEnabled(hasVolume)}`,
-          `disp${isEnabled(hasDisplacement)}`,
           `tr${isEnabled(
             hasTransmission &&
               model.WebGPURenderer?.getOpaqueColorTextureView?.()
