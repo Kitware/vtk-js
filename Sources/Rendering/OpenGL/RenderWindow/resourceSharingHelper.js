@@ -1,5 +1,10 @@
+import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
 import vtkOpenGLTexture from 'vtk.js/Sources/Rendering/OpenGL/Texture';
+import { Filter } from 'vtk.js/Sources/Rendering/OpenGL/Texture/Constants';
+import isExactInHalfFloat from 'vtk.js/Sources/Rendering/OpenGL/Texture/isExactInHalfFloat';
 import supportsNorm16Linear from 'vtk.js/Sources/Rendering/OpenGL/Texture/supportsNorm16Linear';
+
+const { VtkDataTypes } = vtkDataArray;
 
 // See typescript header for documentation
 
@@ -32,9 +37,30 @@ function createScalarTexture(openGLRenderWindow, uploadOptions) {
       ? openGLRenderWindow.getContext().getExtension('EXT_texture_norm16')
       : null
   );
+  // Any mapper sharing the texture may sample it linearly, so it is stored in
+  // a format this device can filter
+  texture.setMinificationFilter(Filter.LINEAR);
+  texture.setMagnificationFilter(Filter.LINEAR);
   texture.resetFormatAndType();
   texture.create3DFilterableFromDataArray(uploadOptions);
   return texture;
+}
+
+// Whether the device can filter exact storage of the scalars: norm16 for 16 bit
+// integers when it filters, float32 otherwise
+function canFilterExactStorage(openGLRenderWindow, scalars) {
+  const gl = openGLRenderWindow.getContext();
+  const dataType = scalars.getDataType();
+  const isShort =
+    dataType === VtkDataTypes.SHORT || dataType === VtkDataTypes.UNSIGNED_SHORT;
+  if (
+    isShort &&
+    supportsNorm16Linear() &&
+    gl.getExtension('EXT_texture_norm16')
+  ) {
+    return true;
+  }
+  return !!gl.getExtension('OES_texture_float_linear');
 }
 
 export function updateScalarTexture({
@@ -54,13 +80,25 @@ export function updateScalarTexture({
   const upload = { width, height, depth, dataArray: scalars };
 
   const hasTexture = !!cached?.oglObject?.getHandle();
-  const patch = hasTexture && updatedExtents.length > 0;
+  const isHalfFloat = hasTexture && cached.oglObject.useHalfFloat();
+  // Mappers sharing the scalars get the most accurate storage any of them
+  // needs: a half float texture is replaced by exact storage when a caller
+  // needs it, and exact storage stays exact for callers that accept less.
+  // Half float stays when the device cannot filter exact storage.
+  const isTooCoarse =
+    isHalfFloat &&
+    !preferSizeOverAccuracy &&
+    !isExactInHalfFloat(scalars) &&
+    canFilterExactStorage(openGLRenderWindow, scalars);
+  const isReusable = hasTexture && !isTooCoarse;
+  const patch = isReusable && updatedExtents.length > 0;
   const texture =
-    patch || (hasTexture && cached.hash === hash)
+    patch || (isReusable && cached.hash === hash)
       ? cached.oglObject
       : createScalarTexture(openGLRenderWindow, {
           ...upload,
-          preferSizeOverAccuracy,
+          preferSizeOverAccuracy:
+            preferSizeOverAccuracy && (!hasTexture || isHalfFloat),
         });
   if (patch) {
     texture.create3DFilterableFromDataArray({
