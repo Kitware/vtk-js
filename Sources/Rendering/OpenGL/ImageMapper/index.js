@@ -54,7 +54,24 @@ function vtkOpenGLImageMapper(publicAPI, model) {
   // Set our className
   model.classHierarchy.push('vtkOpenGLImageMapper');
 
-  function unregisterGraphicsResources(renderWindow) {
+  // The window frees a shared texture once no mapper holds its core object, so
+  // the mapper holds the one it draws with whether it built it or found it
+  // cached.
+  function holdSharedResource(renderWindow, key, coreObject) {
+    if (model[key] === coreObject) {
+      return;
+    }
+    renderWindow.registerGraphicsResourceUser(coreObject, publicAPI);
+    renderWindow.unregisterGraphicsResourceUser(model[key], publicAPI);
+    model[key] = coreObject;
+  }
+
+  publicAPI.releaseGraphicsResources = (
+    renderWindow = model._openGLRenderWindow
+  ) => {
+    if (!renderWindow) {
+      return;
+    }
     // The openGLTexture and the tris helper are not shared
     model.tris.releaseGraphicsResources(renderWindow);
     // The texture is created on the first draw, so a mapper that never drew has none
@@ -67,14 +84,14 @@ function vtkOpenGLImageMapper(publicAPI, model) {
     model._defaultPwfTexture = null;
     // All these other resources are shared
     [
-      model._colorTransferFunc,
-      model._pwFunc,
-      model._labelOutlineThicknessArray,
-      model._labelOutlineOpacity,
-    ].forEach((coreObject) =>
-      renderWindow.unregisterGraphicsResourceUser(coreObject, publicAPI)
-    );
-  }
+      '_colorTransferFunc',
+      '_pwFunc',
+      '_labelOutlineThicknessArray',
+      '_labelOutlineOpacity',
+    ].forEach((key) => holdSharedResource(renderWindow, key, null));
+    // Upload the scalar texture and quad again on the next render
+    model.VBOBuildString = null;
+  };
 
   publicAPI.buildPass = (prepass) => {
     if (prepass) {
@@ -93,8 +110,7 @@ function vtkOpenGLImageMapper(publicAPI, model) {
         !oldOglRenderWindow.isDeleted() &&
         oldOglRenderWindow !== model._openGLRenderWindow
       ) {
-        // Unregister the mapper when the render window changes
-        unregisterGraphicsResources(oldOglRenderWindow);
+        publicAPI.releaseGraphicsResources(oldOglRenderWindow);
       }
       model.context = model._openGLRenderWindow.getContext();
       model.tris.setOpenGLRenderWindow(model._openGLRenderWindow);
@@ -628,7 +644,8 @@ function vtkOpenGLImageMapper(publicAPI, model) {
 
     if (
       cellBO.getCABO().getElementCount() &&
-      (model.VBOBuildTime > cellBO.getAttributeUpdateTime().getMTime() ||
+      (model.VBOBuildTime.getMTime() >
+        cellBO.getAttributeUpdateTime().getMTime() ||
         cellBO.getShaderSourceTime().getMTime() >
           cellBO.getAttributeUpdateTime().getMTime())
     ) {
@@ -1079,17 +1096,6 @@ function vtkOpenGLImageMapper(publicAPI, model) {
           model.colorTexture,
           cfunToString
         );
-        if (firstColorTransferFunc !== model._colorTransferFunc) {
-          model._openGLRenderWindow.registerGraphicsResourceUser(
-            firstColorTransferFunc,
-            publicAPI
-          );
-          model._openGLRenderWindow.unregisterGraphicsResourceUser(
-            model._colorTransferFunc,
-            publicAPI
-          );
-        }
-        model._colorTransferFunc = firstColorTransferFunc;
       } else {
         model._defaultColorTexture?.oglObject.releaseGraphicsResources(
           model._openGLRenderWindow
@@ -1102,6 +1108,11 @@ function vtkOpenGLImageMapper(publicAPI, model) {
     } else {
       model.colorTexture = cTex.oglObject;
     }
+    holdSharedResource(
+      model._openGLRenderWindow,
+      '_colorTransferFunc',
+      firstColorTransferFunc
+    );
 
     // Build piecewise function buffer.  This buffer is used either
     // for component weighting or opacity, depending on whether we're
@@ -1198,17 +1209,6 @@ function vtkOpenGLImageMapper(publicAPI, model) {
           model.pwfTexture,
           pwfunToString
         );
-        if (firstPwFunc !== model._pwFunc) {
-          model._openGLRenderWindow.registerGraphicsResourceUser(
-            firstPwFunc,
-            publicAPI
-          );
-          model._openGLRenderWindow.unregisterGraphicsResourceUser(
-            model._pwFunc,
-            publicAPI
-          );
-        }
-        model._pwFunc = firstPwFunc;
       } else {
         model._defaultPwfTexture?.oglObject.releaseGraphicsResources(
           model._openGLRenderWindow
@@ -1221,6 +1221,7 @@ function vtkOpenGLImageMapper(publicAPI, model) {
     } else {
       model.pwfTexture = pwfTex.oglObject;
     }
+    holdSharedResource(model._openGLRenderWindow, '_pwFunc', firstPwFunc);
 
     if (actor.getProperty().getUseLabelOutline()) {
       // Build outline thickness + opacity buffers
@@ -1541,21 +1542,15 @@ function vtkOpenGLImageMapper(publicAPI, model) {
           model.labelOutlineOpacityTexture,
           toString
         );
-        if (labelOutlineOpacity !== model._labelOutlineOpacity) {
-          model._openGLRenderWindow.registerGraphicsResourceUser(
-            labelOutlineOpacity,
-            publicAPI
-          );
-          model._openGLRenderWindow.unregisterGraphicsResourceUser(
-            model._labelOutlineOpacity,
-            publicAPI
-          );
-        }
-        model._labelOutlineOpacity = labelOutlineOpacity;
       }
     } else {
       model.labelOutlineOpacityTexture = lTex.oglObject;
     }
+    holdSharedResource(
+      model._openGLRenderWindow,
+      '_labelOutlineOpacity',
+      labelOutlineOpacity
+    );
   };
 
   publicAPI.updatelabelOutlineThicknessTexture = (image) => {
@@ -1616,21 +1611,15 @@ function vtkOpenGLImageMapper(publicAPI, model) {
           model.labelOutlineThicknessTexture,
           toString
         );
-        if (labelOutlineThicknessArray !== model._labelOutlineThicknessArray) {
-          model._openGLRenderWindow.registerGraphicsResourceUser(
-            labelOutlineThicknessArray,
-            publicAPI
-          );
-          model._openGLRenderWindow.unregisterGraphicsResourceUser(
-            model._labelOutlineThicknessArray,
-            publicAPI
-          );
-        }
-        model._labelOutlineThicknessArray = labelOutlineThicknessArray;
       }
     } else {
       model.labelOutlineThicknessTexture = lTex.oglObject;
     }
+    holdSharedResource(
+      model._openGLRenderWindow,
+      '_labelOutlineThicknessArray',
+      labelOutlineThicknessArray
+    );
   };
 
   publicAPI.getRenderTargetSize = () => {
@@ -1650,11 +1639,10 @@ function vtkOpenGLImageMapper(publicAPI, model) {
     return [lowerLeftU, lowerLeftV];
   };
 
-  publicAPI.delete = macro.chain(() => {
-    if (model._openGLRenderWindow) {
-      unregisterGraphicsResources(model._openGLRenderWindow);
-    }
-  }, publicAPI.delete);
+  publicAPI.delete = macro.chain(
+    () => publicAPI.releaseGraphicsResources(),
+    publicAPI.delete
+  );
 }
 
 // ----------------------------------------------------------------------------
