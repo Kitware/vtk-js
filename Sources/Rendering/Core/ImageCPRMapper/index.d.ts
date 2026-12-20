@@ -54,6 +54,16 @@ export interface vtkImageCPRMapper
   setUniformOrientation(orientation: TOrientation): boolean;
 
   /**
+   * The uniform orientation converted to a quaternion, as the render mappers
+   * send it to the shader. Gives the identity if the uniform orientation is not
+   * a mat4, a mat3, a quat or a vec3.
+   * @see getUniformOrientation
+   * @param outQuat optional output quaternion
+   * @returns the uniform orientation as a quaternion
+   */
+  getUniformOrientationQuaternion(outQuat?: quat): quat;
+
+  /**
    * This flag specifies wether the mapper should use the uniformOrientation ( @see getUniformOrientation ) or the orientation specified in centerline at centerline input ( @see setCenterlineData )
    * Defaults to false.
    * @returns the useUniformOrientation flag

@@ -694,7 +694,7 @@ function vtkWebGPUImageCPRMapper(publicAPI, model) {
     ]);
     model.UBO.setArray(
       'UniformOrientation',
-      model.renderable.getUniformOrientation()
+      model.renderable.getUniformOrientationQuaternion()
     );
     model.UBO.setValue(
       'UseUniformOrientation',
