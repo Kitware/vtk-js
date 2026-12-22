@@ -7,7 +7,7 @@ import vtkTriangle from 'vtk.js/Sources/Common/DataModel/Triangle';
 import vtkQuad from 'vtk.js/Sources/Common/DataModel/Quad';
 import * as vtkMath from 'vtk.js/Sources/Common/Core/Math';
 import { CellType } from 'vtk.js/Sources/Common/DataModel/CellTypes/Constants';
-import { vec3, vec4 } from 'gl-matrix';
+import { mat3, vec3, vec4 } from 'gl-matrix';
 import vtkBox from 'vtk.js/Sources/Common/DataModel/Box';
 
 // ----------------------------------------------------------------------------
@@ -89,6 +89,7 @@ function vtkCellPicker(publicAPI, model) {
   model.classHierarchy.push('vtkCellPicker');
 
   const superClass = { ...publicAPI };
+  const normalMatrix = new Float64Array(9);
 
   function resetCellPickerInfo() {
     model.cellId = -1;
@@ -178,10 +179,9 @@ function vtkCellPicker(publicAPI, model) {
 
     const vtkCellPickerPlaneTol = 1e-14;
 
-    // Clipping planes are in world coordinates: they need mapper-to-world
     const clipLine = clipLineWithPlane(
       mapper,
-      prop.getMatrix(),
+      model.transformMatrix,
       p1,
       p2,
       t1,
@@ -235,7 +235,7 @@ function vtkCellPicker(publicAPI, model) {
         model.mapperPosition[2] = p1[2] * (1 - t1) + p2[2] * t1;
         const plane = [];
         mapper.getClippingPlaneInDataCoords(
-          prop.getMatrix(),
+          model.transformMatrix,
           clipLine.planeId,
           plane
         );
@@ -250,20 +250,9 @@ function vtkCellPicker(publicAPI, model) {
         model.mapperPosition,
         model.transformMatrix
       );
-      // Transform vector
-      const mat = model.transformMatrix;
-      model.mapperNormal[0] =
-        mat[0] * model.pickNormal[0] +
-        mat[4] * model.pickNormal[1] +
-        mat[8] * model.pickNormal[2];
-      model.mapperNormal[1] =
-        mat[1] * model.pickNormal[0] +
-        mat[5] * model.pickNormal[1] +
-        mat[9] * model.pickNormal[2];
-      model.mapperNormal[2] =
-        mat[2] * model.pickNormal[0] +
-        mat[6] * model.pickNormal[1] +
-        mat[10] * model.pickNormal[2];
+      mat3.normalFromMat4(normalMatrix, model.transformMatrix);
+      vec3.transformMat3(model.pickNormal, model.mapperNormal, normalMatrix);
+      vtkMath.normalize(model.pickNormal);
     }
     return tMin;
   };

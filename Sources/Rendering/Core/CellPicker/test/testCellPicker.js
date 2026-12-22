@@ -1,4 +1,5 @@
 import { it, expect } from 'vitest';
+import { mat4 } from 'gl-matrix';
 import testUtils from 'vtk.js/Sources/Testing/testUtils';
 
 import 'vtk.js/Sources/Rendering/Misc/RenderingAPIs';
@@ -264,14 +265,15 @@ it('vtkCellPicker applies clipping planes in world coordinates', () => {
   picker.pick([150, 150, 0], renderer);
 
   expect(picker.getCellId()).toBe(1);
+  expect(areEquals(picker.getMapperPosition(), [0, 0, 0])).toBeTruthy();
+  expect(areEquals(picker.getPickPosition(), [0, 0, -10])).toBeTruthy();
 
   gc.releaseResources();
 });
 
 it('vtkCellPicker picks nothing when the ray is clipped away', () => {
   const gc = testUtils.createGarbageCollector();
-  const { renderWindow, renderer, mapper, actor, picker } =
-    createClippedQuads(gc);
+  const { renderWindow, renderer, mapper, picker } = createClippedQuads(gc);
   const plane = vtkPlane.newInstance({
     origin: [0, 0, 100],
     normal: [0, 0, 1],
@@ -287,7 +289,7 @@ it('vtkCellPicker picks nothing when the ray is clipped away', () => {
 
   const result = vtkCellPicker.clipLineWithPlane(
     mapper,
-    actor.getMatrix(),
+    mat4.create(),
     [0, 0, 10],
     [0, 0, -10]
   );
@@ -306,10 +308,11 @@ it('vtkCellPicker reports the clipping plane hit on a clipped volume', () => {
   const mapper = gc.registerResource(vtkVolumeMapper.newInstance());
   mapper.setInputConnection(source.getOutputPort());
   mapper.addClippingPlane(
-    vtkPlane.newInstance({ origin: [0, 0, 2], normal: [0, 0, -1] })
+    vtkPlane.newInstance({ origin: [2, 2, 2], normal: [-1, 0, -1] })
   );
   const volume = gc.registerResource(vtkVolume.newInstance());
   volume.setMapper(mapper);
+  volume.setScale(2, 1, 1);
   const opacity = vtkPiecewiseFunction.newInstance();
   opacity.addPoint(0, 1);
   opacity.addPoint(255, 1);
@@ -321,6 +324,8 @@ it('vtkCellPicker reports the clipping plane hit on a clipped volume', () => {
   picker.pick3DPoint([2, 2, 10, 1], [2, 2, -10, 1], renderer);
 
   expect(areEquals(picker.getPickPosition(), [2, 2, 2])).toBeTruthy();
+  const expectedNormal = [Math.SQRT1_2, 0, Math.SQRT1_2];
+  expect(areEquals(picker.getPickNormal(), expectedNormal)).toBeTruthy();
 
   gc.releaseResources();
 });

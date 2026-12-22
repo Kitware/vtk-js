@@ -1,3 +1,7 @@
+## From 38.x to 39
+
+- **vtkAbstractMapper**: `getClippingPlaneInDataCoords` now expects its matrix in gl-matrix column-major order. Transpose the row-major result of `vtkProp3D.getMatrix()` before passing it. ([#3825](https://github.com/Kitware/vtk-js/pull/3825))
+
 ## From 37.x to 38
 
 - **`vtk-lite.js` removed.** Use `vtk.js` for script/CDN URLs and copied assets. Replace `vtk.js/vtk-lite.js` imports or requires with `vtk.js/vtk.js` or the package entry. Both files have contained the full UMD bundle since 36.

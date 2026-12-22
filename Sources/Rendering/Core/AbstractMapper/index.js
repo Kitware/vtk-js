@@ -109,7 +109,9 @@ function vtkAbstractMapper(publicAPI, model) {
       const n = clipPlanes.length;
       if (i >= 0 && i < n) {
         getClipPlaneEquation(clipPlanes[i], tmpClipWorldPlane);
-        vec4.transformMat4(hnormal, tmpClipWorldPlane, coordsToWorld);
+        // Planes transform with the inverse transpose of worldToCoords
+        mat4.transpose(tmpClipMatrix, coordsToWorld);
+        vec4.transformMat4(hnormal, tmpClipWorldPlane, tmpClipMatrix);
 
         return;
       }

@@ -709,14 +709,11 @@ function vtkWebGPUImageCPRMapper(publicAPI, model) {
     model.UBO.setValue('NumClipPlanes', numClipPlanes);
 
     const clipPlane = [0.0, 0.0, 0.0, 0.0];
+    const propMatrix = mat4.transpose(new Float64Array(16), actor.getMatrix());
     for (let i = 0; i < MAX_CLIPPING_PLANES; ++i) {
       clipPlane.fill(0.0);
       if (i < numClipPlanes) {
-        model.renderable.getClippingPlaneInDataCoords(
-          actor.getMatrix(),
-          i,
-          clipPlane
-        );
+        model.renderable.getClippingPlaneInDataCoords(propMatrix, i, clipPlane);
       }
       model.UBO.setArray(`ClipPlane${i}`, clipPlane);
     }
