@@ -37,7 +37,7 @@ function clipLineWithPlane(mapper, matrix, p1, p2) {
 
     // If both distances are negative, both points are outside
     if (d1 < 0 && d2 < 0) {
-      return 0;
+      return outObj;
     }
 
     if (d1 < 0 || d2 < 0) {
@@ -178,9 +178,10 @@ function vtkCellPicker(publicAPI, model) {
 
     const vtkCellPickerPlaneTol = 1e-14;
 
+    // Clipping planes are in world coordinates: they need mapper-to-world
     const clipLine = clipLineWithPlane(
       mapper,
-      model.transformMatrix,
+      prop.getMatrix(),
       p1,
       p2,
       t1,
@@ -189,6 +190,8 @@ function vtkCellPicker(publicAPI, model) {
     if (mapper && !clipLine.intersect) {
       return Number.MAX_VALUE;
     }
+    t1 = clipLine.t1;
+    t2 = clipLine.t2;
 
     if (mapper.isA('vtkImageMapper') || mapper.isA('vtkImageArrayMapper')) {
       const pickData = mapper.intersectWithLineForCellPicking(p1, p2);
@@ -224,16 +227,16 @@ function vtkCellPicker(publicAPI, model) {
     if (tMin < model.globalTMin) {
       model.globalTMin = tMin;
       if (
-        Math.abs(tMin - t1) < vtkCellPickerPlaneTol &&
-        clipLine.clippingPlaneId >= 0
+        Math.abs(tMin - clipLine.t1) < vtkCellPickerPlaneTol &&
+        clipLine.planeId >= 0
       ) {
         model.mapperPosition[0] = p1[0] * (1 - t1) + p2[0] * t1;
         model.mapperPosition[1] = p1[1] * (1 - t1) + p2[1] * t1;
         model.mapperPosition[2] = p1[2] * (1 - t1) + p2[2] * t1;
         const plane = [];
         mapper.getClippingPlaneInDataCoords(
-          model.transformMatrix,
-          clipLine.clippingPlaneId,
+          prop.getMatrix(),
+          clipLine.planeId,
           plane
         );
         vtkMath.normalize(plane);

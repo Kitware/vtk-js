@@ -114,7 +114,7 @@ declare function clipLineWithPlane(
   matrix: mat4,
   p1: Vector3,
   p2: Vector3
-): IClipLineWithPlaneResult | 0;
+): IClipLineWithPlaneResult;
 
 /**
  * Method use to decorate a given object (publicAPI+model) with vtkCellPicker characteristics.
