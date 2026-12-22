@@ -48,6 +48,8 @@ jobs:
           name: test-results
           path: Utilities/TestResults/
           retention-days: 15
+      - name: Install semantic-release
+        run: npm install --no-save semantic-release@25.0.2
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
