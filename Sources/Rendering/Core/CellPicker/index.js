@@ -23,7 +23,7 @@ function createCellMap() {
   };
 }
 
-function clipLineWithPlane(mapper, matrix, p1, p2) {
+function clipLineWithPlanes(mapper, matrix, p1, p2) {
   const outObj = { planeId: -1, t1: 0.0, t2: 1.0, intersect: 0 };
   const nbClippingPlanes = mapper.getNumberOfClippingPlanes();
   const plane = [];
@@ -77,7 +77,7 @@ function clipLineWithPlane(mapper, matrix, p1, p2) {
 // ----------------------------------------------------------------------------
 
 export const STATIC = {
-  clipLineWithPlane,
+  clipLineWithPlanes,
 };
 
 // ----------------------------------------------------------------------------
@@ -179,7 +179,7 @@ function vtkCellPicker(publicAPI, model) {
 
     const vtkCellPickerPlaneTol = 1e-14;
 
-    const clipLine = clipLineWithPlane(
+    const clipLine = clipLineWithPlanes(
       mapper,
       model.transformMatrix,
       p1,

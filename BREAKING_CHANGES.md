@@ -1,6 +1,7 @@
 ## From 38.x to 39
 
 - **vtkAbstractMapper**: `getClippingPlaneInDataCoords` now expects its matrix in gl-matrix column-major order. Transpose the row-major result of `vtkProp3D.getMatrix()` before passing it. ([#3825](https://github.com/Kitware/vtk-js/pull/3825))
+- **vtkCellPicker**: the static method `clipLineWithPlane` is renamed to `clipLineWithPlanes`. It expects a column-major matrix too, and always returns an object: test `.intersect` instead of a falsy result. ([#3825](https://github.com/Kitware/vtk-js/pull/3825))
 
 ## From 37.x to 38
 

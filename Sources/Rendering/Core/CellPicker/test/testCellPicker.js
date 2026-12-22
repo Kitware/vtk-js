@@ -287,7 +287,7 @@ it('vtkCellPicker picks nothing when the ray is clipped away', () => {
   expect(picker.getCellId()).toBe(-1);
   expect(picker.getActors().length).toBe(0);
 
-  const result = vtkCellPicker.clipLineWithPlane(
+  const result = vtkCellPicker.clipLineWithPlanes(
     mapper,
     mat4.create(),
     [0, 0, 10],
