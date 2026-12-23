@@ -152,7 +152,18 @@ function vtkCellPicker(publicAPI, model) {
 
   publicAPI.pick = (selection, renderer) => {
     publicAPI.initialize();
-    return superClass.pick(selection, renderer);
+    const pickResult = superClass.pick(selection, renderer);
+    if (model.actors.length === 0) {
+      // On a miss, point back along the pick ray toward the camera.
+      const camera = renderer.getActiveCamera();
+      const position = camera.getPositionByReference();
+      const target = camera.getParallelProjection()
+        ? camera.getFocalPointByReference()
+        : model.pickPosition;
+      vtkMath.subtract(position, target, model.pickNormal);
+      vtkMath.normalize(model.pickNormal);
+    }
+    return pickResult;
   };
 
   model.intersectWithLine = (p1, p2, tolerance, prop, mapper) => {
@@ -174,14 +185,14 @@ function vtkCellPicker(publicAPI, model) {
       return Number.MAX_VALUE;
     }
 
+    const isVolume = mapper.isA('vtkVolumeMapper');
+    let imagePickData;
     if (mapper.isA('vtkImageMapper') || mapper.isA('vtkImageArrayMapper')) {
-      const pickData = mapper.intersectWithLineForCellPicking(p1, p2);
-      if (pickData) {
-        tMin = pickData.t;
-        model.cellIJK = pickData.ijk;
-        model.pCoords = pickData.pCoords;
+      imagePickData = mapper.intersectWithLineForCellPicking(p1, p2);
+      if (imagePickData) {
+        tMin = imagePickData.t;
       }
-    } else if (mapper.isA('vtkVolumeMapper')) {
+    } else if (isVolume) {
       // we calculate here the parametric intercept points between the ray and the bounding box, so
       // if the application defines for some reason a too large ray length (1e6), it restrict the calculation
       // to the vtkVolume prop bounding box
@@ -207,6 +218,15 @@ function vtkCellPicker(publicAPI, model) {
 
     if (tMin < model.globalTMin) {
       model.globalTMin = tMin;
+      if (imagePickData || isVolume) {
+        // Image and volume hits have no surface normal of their own.
+        resetPickInfo();
+        vec3.lerp(model.mapperPosition, p1, p2, tMin);
+        if (imagePickData) {
+          model.cellIJK = imagePickData.ijk;
+          model.pCoords = imagePickData.pCoords;
+        }
+      }
       if (
         Math.abs(tMin - t1) < vtkCellPickerPlaneTol &&
         clipLine.clippingPlaneId >= 0
