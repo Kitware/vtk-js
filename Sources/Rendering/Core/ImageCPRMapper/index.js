@@ -11,6 +11,34 @@ const { vtkErrorMacro } = macro;
 
 const { staticOffsetAPI, otherStaticMethods } = CoincidentTopologyHelper;
 
+/**
+ * Get the function that converts an orientation to a normalized quaternion.
+ *
+ * @param {number} numComps number of components of the orientation: 16 (mat4), 9 (mat3), 4 (quat) or 3 (vec3)
+ * @param {vec3} [tangentDirection] direction that a vec3 orientation is relative to, only used when numComps is 3
+ * @returns {((outQuat: quat, orientation: ArrayLike<number>) => void) | null} the converter, or null for any other number of components
+ */
+function getOrientationConverter(numComps, tangentDirection) {
+  switch (numComps) {
+    case 16:
+      return (outQuat, inMat) => {
+        mat4.getRotation(outQuat, inMat);
+        quat.normalize(outQuat, outQuat);
+      };
+    case 9:
+      return (outQuat, inMat) => {
+        quat.fromMat3(outQuat, inMat);
+        quat.normalize(outQuat, outQuat);
+      };
+    case 4:
+      return quat.normalize;
+    case 3:
+      return (a, b) => quat.rotationTo(a, tangentDirection, b);
+    default:
+      return null;
+  }
+}
+
 // ----------------------------------------------------------------------------
 // vtkImageCPRMapper methods
 // ----------------------------------------------------------------------------
@@ -105,34 +133,14 @@ function vtkImageCPRMapper(publicAPI, model) {
 
     // Get orientations of the centerline
     const orientations = new Array(nPoints);
-    // Function to convert from mat4, mat3, quat or vec3 to quaternion
-    let convert = () => null;
     const numComps = model.useUniformOrientation
       ? model.uniformOrientation.length
       : orientationDataArray.getNumberOfComponents();
-    switch (numComps) {
-      case 16:
-        convert = (outQuat, inMat) => {
-          mat4.getRotation(outQuat, inMat);
-          quat.normalize(outQuat, outQuat);
-        };
-        break;
-      case 9:
-        convert = (outQuat, inMat) => {
-          quat.fromMat3(outQuat, inMat);
-          quat.normalize(outQuat, outQuat);
-        };
-        break;
-      case 4:
-        convert = quat.copy;
-        break;
-      case 3:
-        convert = (a, b) => quat.rotationTo(a, model.tangentDirection, b);
-        break;
-      default:
-        vtkErrorMacro('Orientation doesnt match mat4, mat3, quat or vec3');
-        publicAPI._resetOrientedCenterline();
-        return model._orientedCenterline;
+    const convert = getOrientationConverter(numComps, model.tangentDirection);
+    if (!convert) {
+      vtkErrorMacro('Orientation doesnt match mat4, mat3, quat or vec3');
+      publicAPI._resetOrientedCenterline();
+      return model._orientedCenterline;
     }
     // Function to get orientation from point index
     let getOrientation = () => null;
@@ -159,6 +167,20 @@ function vtkImageCPRMapper(publicAPI, model) {
     model._orientedCenterline.initialize(pointsDataArray, pointIndices);
     model._orientedCenterline.setOrientations(orientations);
     return model._orientedCenterline;
+  };
+
+  publicAPI.getUniformOrientationQuaternion = (
+    outQuat = new Float64Array(4)
+  ) => {
+    const convert = getOrientationConverter(
+      model.uniformOrientation.length,
+      model.tangentDirection
+    );
+    if (!convert) {
+      return quat.identity(outQuat);
+    }
+    convert(outQuat, model.uniformOrientation);
+    return outQuat;
   };
 
   publicAPI.setOrientedCenterline = (centerline) => {
@@ -243,7 +265,7 @@ function vtkImageCPRMapper(publicAPI, model) {
     vec3.transformQuat(
       new Array(3),
       model.tangentDirection,
-      model.uniformOrientation
+      publicAPI.getUniformOrientationQuaternion()
     );
 
   publicAPI.getDirectionMatrix = () => {
