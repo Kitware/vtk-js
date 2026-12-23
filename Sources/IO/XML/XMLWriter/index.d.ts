@@ -19,6 +19,13 @@ export interface IXMLWriterInitialValues {
    * @default FormatTypes.BINARY
    */
   format?: FormatTypes;
+
+  /**
+   * Compressor of the binary and appended data. Use `null` to write
+   * uncompressed data.
+   * @default 'vtkZLibDataCompressor'
+   */
+  compressor?: 'vtkZLibDataCompressor' | null;
 }
 
 type vtkXMLWriterBase = vtkObject &
@@ -45,6 +52,17 @@ export interface vtkXMLWriter extends vtkXMLWriterBase {
    * Set the encoding used for the data arrays.
    */
   setFormat(format: FormatTypes): boolean;
+
+  /**
+   * Get the compressor of the binary and appended data.
+   */
+  getCompressor(): 'vtkZLibDataCompressor' | null;
+
+  /**
+   * Set the compressor of the binary and appended data. Use `null` to write
+   * uncompressed data.
+   */
+  setCompressor(compressor: 'vtkZLibDataCompressor' | null): boolean;
 
   /**
    * Get the string produced by the last `requestData` call. Undefined before
@@ -127,7 +145,7 @@ declare const vtkXMLWriter: {
     dataArray: vtkDataArray,
     format: FormatTypes,
     blockSize: number,
-    compressor?: string
+    compressor?: string | null
   ): string;
   FormatTypes: typeof FormatTypes;
 };

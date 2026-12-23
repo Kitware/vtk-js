@@ -1,5 +1,7 @@
 import { it, expect } from 'vitest';
+import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
 import vtkImageDataWriter from 'vtk.js/Sources/IO/XML/XMLImageDataWriter';
+import vtkXMLImageDataReader from 'vtk.js/Sources/IO/XML/XMLImageDataReader';
 import vtkImageData from 'vtk.js/Sources/Common/DataModel/ImageData';
 
 it('Test XML writer file content', () => {
@@ -19,3 +21,30 @@ it('Test XML writer file content', () => {
     'Make sure the XML file generated is correct.'
   ).toBeTruthy();
 });
+
+it.each(['vtkZLibDataCompressor', null])(
+  'vtkXMLImageDataWriter round trips appended data with compressor %s',
+  (compressor) => {
+    const values = [0, 1, 2, 3, 4, 5, 6, 10];
+    const imageData = vtkImageData.newInstance();
+    imageData.setDimensions(2, 2, 2);
+    imageData.getPointData().setScalars(
+      vtkDataArray.newInstance({
+        name: 'scalars',
+        values: new Uint8Array(values),
+      })
+    );
+
+    const writer = vtkImageDataWriter.newInstance({
+      format: 'appended',
+      compressor,
+    });
+    const fileContents = writer.write(imageData);
+
+    const reader = vtkXMLImageDataReader.newInstance();
+    reader.parseAsArrayBuffer(new TextEncoder().encode(fileContents).buffer);
+    const scalars = reader.getOutputData().getPointData().getScalars();
+
+    expect(Array.from(scalars.getData())).toEqual(values);
+  }
+);
