@@ -91,10 +91,12 @@ function vtkPicker(publicAPI, model) {
 
   /**
    * Perform picking on the given renderer, given a ray defined in world coordinates.
+   * The ray end points are transformed as homogeneous coordinates, so they must
+   * have 4 components [x, y, z, w], with w usually set to 1.
    * @param {*} renderer
    * @param {*} tolerance
-   * @param {*} p1World
-   * @param {*} p2World
+   * @param {Number[]} p1World start of the ray, as [x, y, z, w]
+   * @param {Number[]} p2World end of the ray, as [x, y, z, w]
    * @returns true if we picked something else false
    */
   function pick3DInternal(renderer, tolerance, p1World, p2World) {
@@ -396,7 +398,22 @@ function vtkPicker(publicAPI, model) {
       computeTolerance(model.selectionPoint[2], aspect, renderer) *
       model.tolerance;
 
-    pick3DInternal(renderer, tolerance, selectionPoint, focalPoint);
+    // pick3DInternal transforms the points as homogeneous coordinates, so a
+    // point given with 3 components needs its w set to 1.
+    const p1World = [
+      selectionPoint[0],
+      selectionPoint[1],
+      selectionPoint[2],
+      selectionPoint[3] ?? 1.0,
+    ];
+    const p2World = [
+      focalPoint[0],
+      focalPoint[1],
+      focalPoint[2],
+      focalPoint[3] ?? 1.0,
+    ];
+
+    pick3DInternal(renderer, tolerance, p1World, p2World);
   };
 }
 
