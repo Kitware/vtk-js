@@ -11,11 +11,13 @@ const { vtkErrorMacro } = macro;
 
 const { staticOffsetAPI, otherStaticMethods } = CoincidentTopologyHelper;
 
-// ----------------------------------------------------------------------------
-// Returns a function that converts a mat4, mat3, quat or vec3 orientation
-// with numComps components to a quaternion, or null for any other size
-// ----------------------------------------------------------------------------
-
+/**
+ * Get the function that converts an orientation to a normalized quaternion.
+ *
+ * @param {number} numComps number of components of the orientation: 16 (mat4), 9 (mat3), 4 (quat) or 3 (vec3)
+ * @param {vec3} [tangentDirection] direction that a vec3 orientation is relative to, only used when numComps is 3
+ * @returns {((outQuat: quat, orientation: ArrayLike<number>) => void) | null} the converter, or null for any other number of components
+ */
 function getOrientationConverter(numComps, tangentDirection) {
   switch (numComps) {
     case 16:
@@ -29,7 +31,7 @@ function getOrientationConverter(numComps, tangentDirection) {
         quat.normalize(outQuat, outQuat);
       };
     case 4:
-      return quat.copy;
+      return quat.normalize;
     case 3:
       return (a, b) => quat.rotationTo(a, tangentDirection, b);
     default:
@@ -263,7 +265,7 @@ function vtkImageCPRMapper(publicAPI, model) {
     vec3.transformQuat(
       new Array(3),
       model.tangentDirection,
-      model.uniformOrientation
+      publicAPI.getUniformOrientationQuaternion()
     );
 
   publicAPI.getDirectionMatrix = () => {

@@ -73,6 +73,20 @@ it.each(orientations)('converts a %s uniform orientation', (_name, value) => {
   expect(Math.abs(quat.dot(q, rotation))).toBeCloseTo(1, 5);
 });
 
+it.each([
+  ...orientations,
+  ['scaled quat', Array.from(quat.scale(quat.create(), rotation, 2))],
+])('gives the uniform direction of a %s', (_name, value) => {
+  const mapper = vtkImageCPRMapper.newInstance();
+  mapper.setUniformOrientation(value);
+  expect(quat.length(mapper.getUniformOrientationQuaternion())).toBeCloseTo(
+    1,
+    5
+  );
+  const direction = mapper.getUniformDirection();
+  [0, 1, 0].forEach((v, i) => expect(direction[i]).toBeCloseTo(v, 5));
+});
+
 it.skipIf(__VTK_TEST_NO_WEBGL__)(
   'renders the same image for each uniform orientation format',
   () => {
