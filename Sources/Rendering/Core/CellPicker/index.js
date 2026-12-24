@@ -2,8 +2,10 @@ import macro from 'vtk.js/Sources/macros';
 import vtkCellTypes from 'vtk.js/Sources/Common/DataModel/CellTypes';
 import vtkLine from 'vtk.js/Sources/Common/DataModel/Line';
 import vtkPicker from 'vtk.js/Sources/Rendering/Core/Picker';
+import vtkPolygon from 'vtk.js/Sources/Common/DataModel/Polygon';
 import vtkPolyLine from 'vtk.js/Sources/Common/DataModel/PolyLine';
 import vtkTriangle from 'vtk.js/Sources/Common/DataModel/Triangle';
+import vtkTriangleStrip from 'vtk.js/Sources/Common/DataModel/TriangleStrip';
 import vtkQuad from 'vtk.js/Sources/Common/DataModel/Quad';
 import * as vtkMath from 'vtk.js/Sources/Common/Core/Math';
 import { CellType } from 'vtk.js/Sources/Common/DataModel/CellTypes/Constants';
@@ -20,6 +22,8 @@ function createCellMap() {
     [CellType.VTK_POLY_LINE]: vtkPolyLine.newInstance(),
     [CellType.VTK_TRIANGLE]: vtkTriangle.newInstance(),
     [CellType.VTK_QUAD]: vtkQuad.newInstance(),
+    [CellType.VTK_POLYGON]: vtkPolygon.newInstance(),
+    [CellType.VTK_TRIANGLE_STRIP]: vtkTriangleStrip.newInstance(),
   };
 }
 
@@ -92,6 +96,7 @@ function vtkCellPicker(publicAPI, model) {
 
   function resetCellPickerInfo() {
     model.cellId = -1;
+    model.pointId = -1;
 
     model.pCoords[0] = 0.0;
     model.pCoords[1] = 0.0;
@@ -380,7 +385,6 @@ function vtkCellPicker(publicAPI, model) {
     let pDistMin = Number.MAX_VALUE;
     const minPCoords = [0, 0, 0];
     let minCellId = null;
-    let minCell = null;
     let minCellType = null;
     let subId = null;
     const x = [];
@@ -403,16 +407,15 @@ function vtkCellPicker(publicAPI, model) {
       }
     }
 
+    const cellMap = createCellMap();
     const locator = null;
     if (locator) {
       // TODO when cell locator will be implemented
     } else if (data.getCells) {
-      if (!data.getCells()) {
+      if (!data.getCells() || data.getCells().getMTime() < data.getMTime()) {
+        data.buildCells();
         data.buildLinks();
       }
-
-      const tempCellMap = createCellMap();
-      const minCellMap = createCellMap();
 
       const numberOfCells = data.getNumberOfCells();
 
@@ -420,27 +423,25 @@ function vtkCellPicker(publicAPI, model) {
       for (let cellId = 0; cellId < numberOfCells; cellId++) {
         const pCoords = [0, 0, 0];
 
-        minCellType = data.getCellType(cellId);
+        const cellType = data.getCellType(cellId);
 
         // Skip cells that are marked as empty
-        if (minCellType === CellType.VTK_EMPTY_CELL) {
+        if (cellType === CellType.VTK_EMPTY_CELL) {
           continue;
         }
 
-        const cell = tempCellMap[minCellType];
+        const cell = cellMap[cellType];
 
         if (cell == null) {
           continue;
         }
-
-        minCell = minCellMap[minCellType];
 
         data.getCell(cellId, cell);
 
         let cellPicked;
 
         if (isPolyData) {
-          if (vtkCellTypes.hasSubCells(minCellType)) {
+          if (cellType === CellType.VTK_POLY_LINE) {
             cellPicked = cell.intersectWithLine(
               t1,
               t2,
@@ -473,7 +474,7 @@ function vtkCellPicker(publicAPI, model) {
             pDistMin = pDist;
             subId = cellPicked.subId;
             minCellId = cellId;
-            cell.deepCopy(minCell);
+            minCellType = cellType;
             for (let k = 0; k < 3; k++) {
               minXYZ[k] = x[k];
               minPCoords[k] = pCoords[k];
@@ -486,6 +487,7 @@ function vtkCellPicker(publicAPI, model) {
 
     if (minCellId >= 0 && tMin < model.globalTMin) {
       resetPickInfo();
+      const minCell = data.getCell(minCellId, cellMap[minCellType]);
       const nbPointsInCell = minCell.getNumberOfPoints();
       const weights = new Array(nbPointsInCell);
       for (let i = 0; i < nbPointsInCell; i++) {
@@ -493,7 +495,13 @@ function vtkCellPicker(publicAPI, model) {
       }
       const point = [];
 
-      if (vtkCellTypes.hasSubCells(minCellType)) {
+      if (minCellType === CellType.VTK_POLY_LINE) {
+        // A polyline only gives the weights of the two points of the segment
+        const segmentWeights = [];
+        minCell.evaluateLocation(subId, minPCoords, point, segmentWeights);
+        weights[subId] = segmentWeights[0];
+        weights[subId + 1] = segmentWeights[1];
+      } else if (vtkCellTypes.hasSubCells(minCellType)) {
         minCell.evaluateLocation(subId, minPCoords, point, weights);
       } else {
         minCell.evaluateLocation(minPCoords, point, weights);
@@ -553,6 +561,7 @@ function vtkCellPicker(publicAPI, model) {
 
 const DEFAULT_VALUES = {
   cellId: -1,
+  pointId: -1,
   pCoords: [],
   cellIJK: [],
   pickNormal: [],
@@ -577,7 +586,7 @@ export function extend(publicAPI, model, initialValues = {}) {
 
   macro.setGet(publicAPI, model, ['opacityThreshold']);
 
-  macro.get(publicAPI, model, ['cellId']);
+  macro.get(publicAPI, model, ['cellId', 'pointId']);
 
   // Object methods
   vtkCellPicker(publicAPI, model);

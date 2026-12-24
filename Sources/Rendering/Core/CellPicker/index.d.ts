@@ -12,6 +12,7 @@ import { mat4 } from 'gl-matrix';
  */
 export interface ICellPickerInitialValues extends IPickerInitialValues {
   cellId?: number;
+  pointId?: number;
   pCoords?: Vector3;
   cellIJK?: number[];
   pickNormal?: number[];
@@ -34,6 +35,13 @@ export interface vtkCellPicker extends vtkPicker {
    * Get the id of the picked cell.
    */
   getCellId(): number;
+
+  /**
+   * Get the id of the point of the picked cell that has the largest
+   * interpolation weight at the PickPosition.
+   * If PointId = -1, nothing was picked.
+   */
+  getPointId(): number;
 
   /**
    *
