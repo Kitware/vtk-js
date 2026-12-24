@@ -20,17 +20,21 @@ function vtkPolyLine(publicAPI, model) {
 
     const numLines = publicAPI.getNumberOfPoints() - 1;
     let pDistMin = Number.MAX_VALUE;
-    const minXYZ = [0, 0, 0];
-    const minPCoords = [0, 0, 0];
+    const lineX = [0, 0, 0];
+    const linePCoords = [0, 0, 0];
     for (let subId = 0; subId < numLines; subId++) {
-      const pCoords = [0, 0, 0];
-
       line
         .getPoints()
         .getData()
         .set(model.points.getData().subarray(3 * subId, 3 * (subId + 2)));
 
-      const lineIntersected = line.intersectWithLine(p1, p2, tol, x, pcoords);
+      const lineIntersected = line.intersectWithLine(
+        p1,
+        p2,
+        tol,
+        lineX,
+        linePCoords
+      );
 
       if (
         lineIntersected.intersect === 1 &&
@@ -39,7 +43,7 @@ function vtkPolyLine(publicAPI, model) {
         lineIntersected.t <= t2
       ) {
         outObj.intersect = 1;
-        const pDist = line.getParametricDistance(pCoords);
+        const pDist = line.getParametricDistance(linePCoords);
         if (
           pDist < pDistMin ||
           (pDist === pDistMin && lineIntersected.t < outObj.t)
@@ -48,8 +52,8 @@ function vtkPolyLine(publicAPI, model) {
           outObj.t = lineIntersected.t;
           pDistMin = pDist;
           for (let k = 0; k < 3; k++) {
-            minXYZ[k] = x[k];
-            minPCoords[k] = pCoords[k];
+            x[k] = lineX[k];
+            pcoords[k] = linePCoords[k];
           }
         }
       }
