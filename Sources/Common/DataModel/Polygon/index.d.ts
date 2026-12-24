@@ -2,6 +2,7 @@ import { Bounds, CellType, TypedArray, Vector3 } from '../../../types';
 import vtkPoints from '../../Core/Points';
 import vtkCell, { ICellInitialValues } from '../Cell';
 import { IIntersectWithLine } from '../Line';
+import { IEvaluatePositionResult } from '../Triangle';
 import { PolygonWithPointIntersectionState } from './Constants';
 
 export interface IPolygonInitialValues extends ICellInitialValues {
@@ -28,6 +29,24 @@ export interface vtkPolygon extends vtkCell {
    * @param {Number[]} weights The interpolation weights, filled in place.
    */
   evaluateLocation(pcoords: Vector3, x: Vector3, weights: number[]): void;
+
+  /**
+   * Evaluate whether a point is inside (1), outside (0) or indeterminate (-1),
+   * when the polygon is degenerate. Compute the parametric coordinates, the
+   * squared distance to the polygon and the interpolation weights.
+   * The points must be set with `initialize`.
+   * @param {Vector3} x The point coordinates.
+   * @param {Vector3|null} closestPoint The closest point, filled in place. The
+   * distance is only computed if it is given.
+   * @param {Vector3} pcoords The parametric coordinates, filled in place.
+   * @param {Number[]} weights The interpolation weights, filled in place.
+   */
+  evaluatePosition(
+    x: Vector3,
+    closestPoint: Vector3 | null,
+    pcoords: Vector3,
+    weights: number[]
+  ): IEvaluatePositionResult;
 
   /**
    * Get the topological dimension of the cell.

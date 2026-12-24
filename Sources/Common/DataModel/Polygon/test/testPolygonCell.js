@@ -60,20 +60,74 @@ it('Test vtkPolygon intersectWithLine on a degenerate polygon', () => {
   polygon.initialize(points, [0, 1, 2, 3, 4]);
 
   expect(intersect(polygon, [1, 0, 1], [1, 0, -1]).intersect).toBe(0);
+  expect(polygon.evaluatePosition([1, 0, 0], [], [], []).evaluation).toBe(-1);
 });
 
-it('Test vtkPolygon intersectWithLine with a repeated first point', () => {
+it('Test vtkPolygon intersectWithLine on a tilted polygon', () => {
+  // A square of side 2 in the plane z = x
   const points = vtkPoints.newInstance();
-  points.setData(
-    Float32Array.from([0, 0, 0, 0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0])
-  );
+  points.setData(Float32Array.from([0, 0, 0, 2, 0, 2, 2, 2, 2, 0, 2, 0]));
   const polygon = vtkPolygon.newInstance();
-  polygon.initialize(points, [0, 1, 2, 3, 4]);
+  polygon.initialize(points, [0, 1, 2, 3]);
 
-  const hit = intersect(polygon, [0.5, 1.5, 1], [0.5, 1.5, -1]);
+  const hit = intersect(polygon, [0.5, 1.5, 3], [0.5, 1.5, -1]);
   expect(hit.intersect).toBe(1);
+  expect(hit.x[2]).toBeCloseTo(0.5);
   expect(hit.pcoords[0]).toBeCloseTo(0.25);
   expect(hit.pcoords[1]).toBeCloseTo(0.75);
+
+  // On an edge and on a vertex
+  expect(intersect(polygon, [1, 0, 3], [1, 0, -1]).intersect).toBe(1);
+  expect(intersect(polygon, [2, 2, 3], [2, 2, -1]).intersect).toBe(1);
+  expect(intersect(polygon, [2.1, 1, 3], [2.1, 1, -1]).intersect).toBe(0);
+});
+
+it('Test vtkPolygon intersectWithLine on an almost flat polygon', () => {
+  // The points are not exactly in a plane, because of rounding errors
+  const points = vtkPoints.newInstance();
+  points.setData(
+    Float32Array.from([0, 0, 1, 2, 0, 1, 2, 2, 1, 0, 2, 1 + 1.2e-7])
+  );
+  const polygon = vtkPolygon.newInstance();
+  polygon.initialize(points, [0, 1, 2, 3]);
+
+  expect(intersect(polygon, [1.9, 0.1, 2], [1.9, 0.1, 0]).intersect).toBe(1);
+  expect(intersect(polygon, [0.1, 1.9, 2], [0.1, 1.9, 0]).intersect).toBe(1);
+  expect(intersect(polygon, [2.1, 0.1, 2], [2.1, 0.1, 0]).intersect).toBe(0);
+});
+
+it('Test vtkPolygon evaluatePosition', () => {
+  const polygon = createPolygon();
+  const closestPoint = [];
+  const pcoords = [];
+  const weights = [];
+  const evaluate = (x) =>
+    polygon.evaluatePosition(x, closestPoint, pcoords, weights);
+
+  // Above the polygon
+  let result = evaluate([0.5, 0.5, 0.6]);
+  expect(result.evaluation).toBe(1);
+  expect(result.dist2).toBeCloseTo(0.25);
+  expect(closestPoint[0]).toBeCloseTo(0.5);
+  expect(closestPoint[1]).toBeCloseTo(0.5);
+  expect(closestPoint[2]).toBeCloseTo(0.1);
+  expect(pcoords[0]).toBeCloseTo(0.25);
+  expect(pcoords[1]).toBeCloseTo(0.25);
+  expect(weights).toHaveLength(6);
+
+  // In the notch of the L, nearest to the edge x = 1
+  result = evaluate([1.2, 1.7, 0.1]);
+  expect(result.evaluation).toBe(0);
+  expect(result.dist2).toBeCloseTo(0.04);
+  expect(closestPoint[0]).toBeCloseTo(1);
+  expect(closestPoint[1]).toBeCloseTo(1.7);
+
+  // Out of the bounds, nearest to a vertex
+  result = evaluate([-3, -4, 0.1]);
+  expect(result.evaluation).toBe(0);
+  expect(result.dist2).toBeCloseTo(25);
+  expect(closestPoint[0]).toBeCloseTo(0);
+  expect(closestPoint[1]).toBeCloseTo(0);
 });
 
 it('Test vtkPolygon evaluateLocation', () => {
