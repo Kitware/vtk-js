@@ -114,3 +114,24 @@ it('Test vtkPolyData buildCells with polys and strips', () => {
     1, 3, 4, 5,
   ]);
 });
+
+it('Test vtkPolyData getCell on a polygon', () => {
+  const polyData = vtkPolyData.newInstance();
+  polyData
+    .getPoints()
+    .setData(
+      Float32Array.from([
+        9, 9, 9, 0, 0, 0, 2, 0, 0, 3, 1, 0, 1, 2, 0, -1, 1, 0,
+      ]),
+      3
+    );
+  polyData.getPolys().setData(Uint32Array.from([5, 1, 2, 3, 4, 5]));
+  polyData.buildCells();
+
+  const polygon = polyData.getCell(0);
+
+  expect(polygon.isA('vtkPolygon')).toBe(true);
+  expect(polygon.getNumberOfPoints()).toBe(5);
+  expect(Array.from(polygon.getPointsIds())).toEqual([1, 2, 3, 4, 5]);
+  expect(polygon.getPoints().getPoint(2)).toEqual([3, 1, 0]);
+});

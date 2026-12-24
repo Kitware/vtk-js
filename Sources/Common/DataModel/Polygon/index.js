@@ -1,9 +1,11 @@
 import macro from 'vtk.js/Sources/macros';
 import * as vtkMath from 'vtk.js/Sources/Common/Core/Math';
+import vtkCell from 'vtk.js/Sources/Common/DataModel/Cell';
 import vtkLine from 'vtk.js/Sources/Common/DataModel/Line';
 import vtkPlane from 'vtk.js/Sources/Common/DataModel/Plane';
 import vtkPriorityQueue from 'vtk.js/Sources/Common/Core/PriorityQueue';
 import vtkBoundingBox from 'vtk.js/Sources/Common/DataModel/BoundingBox';
+import { CellType } from 'vtk.js/Sources/Common/DataModel/CellTypes/Constants';
 import { IntersectionState } from 'vtk.js/Sources/Common/DataModel/Line/Constants';
 import {
   PolygonWithPointIntersectionState,
@@ -456,6 +458,143 @@ function vtkPolygon(publicAPI, model) {
   };
 
   publicAPI.getPointArray = () => model.tris;
+
+  publicAPI.getCellType = () => CellType.VTK_POLYGON;
+
+  publicAPI.getCellDimension = () => 2;
+
+  function getPointIndices() {
+    return Array.from({ length: publicAPI.getNumberOfPoints() }, (_, i) => i);
+  }
+
+  /**
+   * Compute the frame of the parametric coordinates: the rectangle that bounds
+   * the polygon in its plane, with a side along the first edge.
+   */
+  function computeParametricFrame(normal) {
+    const origin = model.points.getPoint(0);
+    const axis0 = [0, 0, 0];
+    // Skip the points that repeat the first one
+    for (let i = 1; vtkMath.normalize(axis0) === 0; i++) {
+      vtkMath.subtract(model.points.getPoint(i), origin, axis0);
+    }
+    const axis1 = vtkMath.cross(normal, axis0, []);
+
+    const min = [0, 0];
+    const max = [0, 0];
+    const offset = [];
+    for (let i = 1; i < publicAPI.getNumberOfPoints(); i++) {
+      vtkMath.subtract(model.points.getPoint(i), origin, offset);
+      [axis0, axis1].forEach((axis, j) => {
+        const coord = vtkMath.dot(offset, axis);
+        min[j] = Math.min(min[j], coord);
+        max[j] = Math.max(max[j], coord);
+      });
+    }
+
+    vtkMath.multiplyAccumulate(origin, axis0, min[0], origin);
+    vtkMath.multiplyAccumulate(origin, axis1, min[1], origin);
+    return {
+      origin,
+      axes: [axis0, axis1],
+      lengths: [max[0] - min[0], max[1] - min[1]],
+    };
+  }
+
+  publicAPI.intersectWithLine = (p1, p2, tol, x, pcoords) => {
+    const outObj = {
+      subId: 0,
+      t: Number.MAX_VALUE,
+      intersect: 0,
+      betweenPoints: false,
+    };
+    pcoords[0] = 0.0;
+    pcoords[1] = 0.0;
+    pcoords[2] = 0.0;
+
+    const numPoints = publicAPI.getNumberOfPoints();
+    const indices = getPointIndices();
+    const normal = [];
+    if (numPoints < 3 || getNormal(indices, model.points, normal) === 0) {
+      return outObj;
+    }
+
+    // Intersect the plane of the polygon with the line
+    const plane = vtkPlane.intersectWithLine(
+      p1,
+      p2,
+      model.points.getPoint(0),
+      normal
+    );
+    outObj.betweenPoints = plane.betweenPoints;
+    outObj.t = plane.t;
+    if (!plane.intersection || !plane.betweenPoints) {
+      return outObj;
+    }
+    x[0] = plane.x[0];
+    x[1] = plane.x[1];
+    x[2] = plane.x[2];
+
+    // x is only in the plane up to rounding errors, but pointInPolygon rejects
+    // any point out of the bounds, which can be flat.
+    const bounds = [];
+    const length = Math.sqrt(getBounds(indices, model.points, bounds));
+    const isInside =
+      pointInPolygon(
+        x,
+        model.points.getData(),
+        vtkBoundingBox.inflate(bounds, Math.max(tol, EPSILON * length)),
+        normal
+      ) === PolygonWithPointIntersectionState.INSIDE;
+    const isNearEdge = (i) =>
+      vtkLine.distanceToLine(
+        x,
+        model.points.getPoint(i),
+        model.points.getPoint((i + 1) % numPoints)
+      ).distance <=
+      tol * tol;
+    if (!isInside && !indices.some(isNearEdge)) {
+      return outObj;
+    }
+
+    const { origin, axes, lengths } = computeParametricFrame(normal);
+    const offset = vtkMath.subtract(x, origin, []);
+    pcoords[0] = vtkMath.dot(offset, axes[0]) / lengths[0];
+    pcoords[1] = vtkMath.dot(offset, axes[1]) / lengths[1];
+    outObj.intersect = 1;
+    return outObj;
+  };
+
+  publicAPI.evaluateLocation = (pcoords, x, weights) => {
+    const indices = getPointIndices();
+    const normal = [];
+    getNormal(indices, model.points, normal);
+    const { origin, axes, lengths } = computeParametricFrame(normal);
+    for (let i = 0; i < 3; i++) {
+      x[i] =
+        origin[i] +
+        pcoords[0] * lengths[0] * axes[0][i] +
+        pcoords[1] * lengths[1] * axes[1][i];
+    }
+
+    // The weight of a point is the inverse of its squared distance to x
+    const distances2 = indices.map((i) =>
+      vtkMath.distance2BetweenPoints(x, model.points.getPoint(i))
+    );
+    const coincident = distances2.indexOf(0);
+    let sum = 0;
+    indices.forEach((i) => {
+      if (coincident === -1) {
+        weights[i] = 1 / distances2[i];
+      } else {
+        weights[i] = i === coincident ? 1 : 0;
+      }
+      sum += weights[i];
+    });
+    indices.forEach((i) => {
+      weights[i] /= sum;
+    });
+  };
 }
 
 // ----------------------------------------------------------------------------
@@ -473,8 +612,10 @@ const DEFAULT_VALUES = {
 export function extend(publicAPI, model, initialValues = {}) {
   Object.assign(model, DEFAULT_VALUES, initialValues);
 
+  // Inheritance
+  vtkCell.extend(publicAPI, model, initialValues);
+
   // Build VTK API
-  macro.obj(publicAPI, model);
   vtkPolygon(publicAPI, model);
 }
 
