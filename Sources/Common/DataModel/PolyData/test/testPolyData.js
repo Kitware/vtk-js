@@ -2,6 +2,7 @@ import { it, expect } from 'vitest';
 import vtkLine from 'vtk.js/Sources/Common/DataModel/Line';
 import vtkTriangle from 'vtk.js/Sources/Common/DataModel/Triangle';
 import vtkPolyData from 'vtk.js/Sources/Common/DataModel/PolyData';
+import { CellType } from 'vtk.js/Sources/Common/DataModel/CellTypes/Constants';
 
 it('Test vtkPolyData instance', () => {
   expect(vtkPolyData, 'Make sure the class definition exists').toBeTruthy();
@@ -90,4 +91,26 @@ it('Test vtkPolyData cells', () => {
 
   // Test consistent results
   expect(polyData.getCell(firstPolyCell, triangle)).toEqual(triangle);
+});
+
+it('Test vtkPolyData buildCells with polys and strips', () => {
+  const polyData = vtkPolyData.newInstance();
+  polyData
+    .getPoints()
+    .setData(
+      Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 2, 0, 0, 2, 1, 0]),
+      3
+    );
+  polyData.getPolys().setData(Uint32Array.from([3, 0, 1, 2, 3, 1, 3, 2]));
+  polyData.getStrips().setData(Uint32Array.from([4, 1, 3, 4, 5]));
+
+  polyData.buildCells();
+
+  expect(polyData.getCellType(0)).toBe(CellType.VTK_TRIANGLE);
+  expect(polyData.getCellType(1)).toBe(CellType.VTK_TRIANGLE);
+  expect(polyData.getCellType(2)).toBe(CellType.VTK_TRIANGLE_STRIP);
+  expect(Array.from(polyData.getCellPoints(1).cellPointIds)).toEqual([1, 3, 2]);
+  expect(Array.from(polyData.getCellPoints(2).cellPointIds)).toEqual([
+    1, 3, 4, 5,
+  ]);
 });

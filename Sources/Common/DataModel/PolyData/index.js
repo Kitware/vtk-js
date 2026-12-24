@@ -162,8 +162,8 @@ function vtkPolyData(publicAPI, model) {
         nextCellPts += numCellPts + 1;
       });
 
-      pLocs += pLocs.subarray(nPolys);
-      pTypes += pTypes.subarray(nPolys);
+      pLocs = pLocs.subarray(nPolys);
+      pTypes = pTypes.subarray(nPolys);
     }
 
     // strips
