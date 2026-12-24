@@ -285,13 +285,13 @@ function vtkTriangleStrip(publicAPI, model) {
     let pDistMin = Number.MAX_VALUE;
     const triX = [0, 0, 0];
     const triPCoords = [0, 0, 0];
+    const pt0 = [];
+    const pt1 = [];
+    const pt2 = [];
     for (let i = 0; i < numTris; i++) {
       // model.points only has the points of the strip, in order
-      const pt0 = [];
       model.points.getPoint(i, pt0);
-      const pt1 = [];
       model.points.getPoint(i + 1, pt1);
-      const pt2 = [];
       model.points.getPoint(i + 2, pt2);
       points.setData(Float32Array.from([...pt0, ...pt1, ...pt2]), 3);
       const ret = model.triangle.intersectWithLine(
@@ -302,6 +302,8 @@ function vtkTriangleStrip(publicAPI, model) {
         triPCoords
       );
       if (ret.intersect) {
+        // VTK C++ returns the first triangle that is hit. A strip can fold over
+        // itself, so keep the nearest one, as vtkPolyLine does for its lines.
         const pDist = model.triangle.getParametricDistance(triPCoords);
         if (pDist < pDistMin || (pDist === pDistMin && ret.t < nearest.t)) {
           nearest = ret;
