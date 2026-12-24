@@ -272,7 +272,8 @@ function vtkTriangleStrip(publicAPI, model) {
    * @param {number} tol Tolerance for intersection
    * @param {Vector3} x Intersection point
    * @param {Vector3} pcoords Parametric coordinates of the intersection
-   * @returns {Boolean} True if the line intersects the triangle strip
+   * @returns {Object|Boolean} The intersection, where `subId` is the index of
+   * the triangle in the strip, or false if there is none
    */
   publicAPI.intersectWithLine = (p1, p2, tol, x, pcoords) => {
     const numTris = model.pointsIds.length - 2;
@@ -280,21 +281,41 @@ function vtkTriangleStrip(publicAPI, model) {
     const points = model.triangle.getPoints();
     points.setNumberOfPoints(3);
 
+    let nearest = false;
+    let pDistMin = Number.MAX_VALUE;
+    const triX = [0, 0, 0];
+    const triPCoords = [0, 0, 0];
     for (let i = 0; i < numTris; i++) {
+      // model.points only has the points of the strip, in order
       const pt0 = [];
-      model.points.getPoint(model.pointsIds[i], pt0);
+      model.points.getPoint(i, pt0);
       const pt1 = [];
-      model.points.getPoint(model.pointsIds[i + 1], pt1);
+      model.points.getPoint(i + 1, pt1);
       const pt2 = [];
-      model.points.getPoint(model.pointsIds[i + 2], pt2);
+      model.points.getPoint(i + 2, pt2);
       points.setData(Float32Array.from([...pt0, ...pt1, ...pt2]), 3);
-      const ret = model.triangle.intersectWithLine(p1, p2, tol, x, pcoords);
+      const ret = model.triangle.intersectWithLine(
+        p1,
+        p2,
+        tol,
+        triX,
+        triPCoords
+      );
       if (ret.intersect) {
-        return ret;
+        const pDist = model.triangle.getParametricDistance(triPCoords);
+        if (pDist < pDistMin || (pDist === pDistMin && ret.t < nearest.t)) {
+          nearest = ret;
+          nearest.subId = i;
+          pDistMin = pDist;
+          for (let k = 0; k < 3; k++) {
+            x[k] = triX[k];
+            pcoords[k] = triPCoords[k];
+          }
+        }
       }
     }
 
-    return false;
+    return nearest;
   };
 
   // Triangulate
