@@ -13,6 +13,8 @@ export interface IIntersectWithLine {
   subId: number;
   evaluation?: number;
   betweenPoints?: boolean;
+  x: Vector3;
+  pcoords: Vector3;
 }
 
 export interface IIntersectWithTriangle {
@@ -64,34 +66,25 @@ export interface vtkTriangle extends vtkCell {
   getCellDimension(): number;
 
   /**
-   * Compute the intersection point of the intersection between triangle and
-   * line defined by p1 and p2. tol Tolerance use for the position evaluation
-   * x is the point which intersect triangle (computed in function) pcoords
-   * parametric coordinates (computed in function) A javascript object is
-   * returned :
+   * Compute the intersection between this triangle and the line defined by p1
+   * and p2.
    *
    * ```js
    * {
-   *    evaluation: define if the triangle has been intersected or not
+   *    intersect: 0 or 1
    *    subId: always set to 0
-   *    t: parametric coordinate along the line.
-   *    betweenPoints: Define if the intersection is between input points
+   *    t: parametric coordinate along the line
+   *    betweenPoints: whether the intersection is between input points
+   *    x: intersection point
+   *    pcoords: parametric coordinates on this cell
    * }
    * ```
    *
    * @param {Vector3} p1 The first point coordinate.
    * @param {Vector3} p2 The second point coordinate.
    * @param {Number} tol The tolerance to use.
-   * @param {Vector3} x The point which intersect triangle.
-   * @param {Vector3} pcoords The parametric coordinates.
    */
-  intersectWithLine(
-    p1: Vector3,
-    p2: Vector3,
-    tol: number,
-    x: Vector3,
-    pcoords: Vector3
-  ): IIntersectWithLine;
+  intersectWithLine(p1: Vector3, p2: Vector3, tol: number): IIntersectWithLine;
 
   /**
    * Get the nearest cell boundary to the specified parametric

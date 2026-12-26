@@ -20,17 +20,13 @@ export interface vtkPolyLine extends vtkCell {
    * @param {Vector3} p1 The first point coordinate.
    * @param {Vector3} p2 The second point coordinate.
    * @param {Number} tol The tolerance to use.
-   * @param {Vector3} x The point which intersect the line.
-   * @param {Vector3} pcoords The parametric coordinates.
    */
   intersectWithLine(
     t1: number,
     t2: number,
     p1: Vector3,
     p2: Vector3,
-    tol: number,
-    x: Vector3,
-    pcoords: Vector3
+    tol: number
   ): IIntersectWithLine;
 
   /**

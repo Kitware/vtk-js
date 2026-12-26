@@ -274,14 +274,17 @@ function vtkTriangle(publicAPI, model) {
 
   publicAPI.getCellDimension = () => 2;
 
-  publicAPI.intersectWithLine = (p1, p2, tol, x, pcoords) => {
+  publicAPI.intersectWithLine = (p1, p2, tol) => {
+    const x = [0, 0, 0];
+    const pcoords = [0, 0, 0];
     const outObj = {
       subId: 0,
       t: Number.MAX_VALUE,
       intersect: 0,
       betweenPoints: false,
+      x,
+      pcoords,
     };
-    pcoords[2] = 0.0;
     const closestPoint = [];
     const tol2 = tol * tol;
 
@@ -347,9 +350,15 @@ function vtkTriangle(publicAPI, model) {
       model.line.getPoints().setPoint(1, pt1);
     }
 
-    const intersectLine = model.line.intersectWithLine(p1, p2, tol, x, pcoords);
+    const intersectLine = model.line.intersectWithLine(p1, p2, tol);
     outObj.betweenPoints = intersectLine.betweenPoints;
     outObj.t = intersectLine.t;
+    x[0] = intersectLine.x[0];
+    x[1] = intersectLine.x[1];
+    x[2] = intersectLine.x[2];
+    pcoords[0] = intersectLine.pcoords[0];
+    pcoords[1] = intersectLine.pcoords[1];
+    pcoords[2] = intersectLine.pcoords[2];
     if (intersectLine.intersect) {
       const pt3Pt1 = [];
       const pt3Pt2 = [];

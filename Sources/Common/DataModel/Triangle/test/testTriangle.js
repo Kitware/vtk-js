@@ -72,58 +72,56 @@ it('Test vtkTriangle intersectWithLine', () => {
   let p1 = [0, 1, 0];
   let p2 = [0, 1, 1];
   const tol = 0.01;
-  const x = [];
-  const pcoords = [];
-  let intersection = triangle.intersectWithLine(p1, p2, tol, x, pcoords);
+  let intersection = triangle.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(noIntersection);
 
   // Intersect on v1
   p1 = [0, 0, 0];
   p2 = [0, 0, 1];
-  intersection = triangle.intersectWithLine(p1, p2, tol, x, pcoords);
+  intersection = triangle.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(yesIntersection);
   expect(intersection.t).toBe(0);
-  expect(x).toEqual(p1);
-  expect(pcoords).toEqual([0, 0, 0]);
+  expect(intersection.x).toEqual(p1);
+  expect(intersection.pcoords).toEqual([0, 0, 0]);
 
   // Intersect on v3
   p1 = [1, 1, 1];
   p2 = [1, 1, 0];
-  intersection = triangle.intersectWithLine(p1, p2, tol, x, pcoords);
+  intersection = triangle.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(yesIntersection);
   expect(intersection.t).toBe(1);
-  expect(x).toEqual(p2);
-  expect(pcoords).toEqual([0, 1, 0]);
+  expect(intersection.x).toEqual(p2);
+  expect(intersection.pcoords).toEqual([0, 1, 0]);
 
   // No intersection if finite line
   p1 = [-2, 0, 0];
   p2 = [-1, 0, 0];
-  intersection = triangle.intersectWithLine(p1, p2, tol, x, pcoords);
+  intersection = triangle.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(noIntersection);
 
   // The plane is hit before p1 or after p2, not between them
   p1 = [0.2, 0.2, 1];
   p2 = [0.2, 0.2, 2];
-  intersection = triangle.intersectWithLine(p1, p2, tol, x, pcoords);
+  intersection = triangle.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(noIntersection);
   expect(intersection.t).toBe(-1);
-  intersection = triangle.intersectWithLine(p2, p1, tol, x, pcoords);
+  intersection = triangle.intersectWithLine(p2, p1, tol);
   expect(intersection.intersect).toBe(noIntersection);
   expect(intersection.t).toBe(2);
 
   // Parallel to v2,v3
   p1 = [2, 0, 0];
   p2 = [2, 1, 0];
-  intersection = triangle.intersectWithLine(p1, p2, tol, x, pcoords);
+  intersection = triangle.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(noIntersection);
 
   // Line coplanar to triangle
   p1 = [0.5, -1, 0];
   p2 = [0.5, 1, 0];
-  intersection = triangle.intersectWithLine(p1, p2, tol, x, pcoords);
+  intersection = triangle.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(noIntersection);
   expect(intersection.t).toBe(Number.MAX_VALUE);
-  expect(pcoords).toEqual([0, 0, 0]);
+  expect(intersection.pcoords).toEqual([0, 0, 0]);
 });
 
 it('Test vtkTriangle evaluatePosition', () => {
