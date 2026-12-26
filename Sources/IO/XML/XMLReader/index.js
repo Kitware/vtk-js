@@ -34,7 +34,7 @@ function parseXML(xmlStr) {
 function extractAppendedData(buffer) {
   // search for appended data tag
   const prefixRegex = /^\s*<AppendedData\s+encoding="raw">\s*_/m;
-  const suffixRegex = /\n\s*<\/AppendedData>/m;
+  const suffixRegex = /<\/AppendedData>\s*<\/VTKFile>\s*$/;
   return BinaryHelper.extractBinary(buffer, prefixRegex, suffixRegex);
 }
 
