@@ -109,30 +109,29 @@ it('Test vtkLine intersectWithLine', () => {
   // INVALID LINE
   let p1 = [0, 0, 0];
   let p2 = [0, 0, 0];
-  const tol = [];
-  const x = [];
-  const pcoords = [0, 0, 0];
-  let result = line.intersectWithLine(p1, p2, tol, x, pcoords);
+  const tol = 0.0;
+  let result = line.intersectWithLine(p1, p2, tol);
   expect(result.intersect).toBe(noIntersection);
-  expect(pcoords).toEqual(p1);
+  expect(result.pcoords).toEqual([0, 0, 0]);
   // t does not matter
 
   // SAME LINE
   p2 = [1, 0, 0];
-  result = line.intersectWithLine(p1, p2, tol, x, pcoords);
+  result = line.intersectWithLine(p1, p2, tol);
   expect(result.intersect).toBe(noIntersection);
   // u and v do not matter
 
   // PERP LINE
   p1 = [1, 1, 0];
-  result = line.intersectWithLine(p1, p2, tol, x, pcoords);
+  result = line.intersectWithLine(p1, p2, tol);
   expect(result.intersect).toBe(yesIntersection);
-  expect(pcoords).toEqual(p2);
+  expect(result.pcoords).toEqual([1, 0, 0]);
   expect(result.t).toBe(1);
+  expect(result.x).toEqual([1, 0, 0]);
 
   // OUTSIDE LINE
   p2 = [1, 0.5, 0];
-  result = line.intersectWithLine(p1, p2, tol, x, pcoords);
+  result = line.intersectWithLine(p1, p2, tol);
   expect(result.intersect).toBe(noIntersection);
   // t and pcoords do not matter
 });

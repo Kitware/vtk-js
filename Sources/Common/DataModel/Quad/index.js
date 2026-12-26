@@ -5,16 +5,6 @@ import { CellType } from 'vtk.js/Sources/Common/DataModel/CellTypes/Constants';
 import vtkTriangle from 'vtk.js/Sources/Common/DataModel/Triangle';
 import vtkPoints from 'vtk.js/Sources/Common/Core/Points';
 
-function intersectionStruct() {
-  return {
-    intersected: false,
-    subId: -1,
-    x: [0.0, 0.0, 0.0],
-    pCoords: [0.0, 0.0, 0.0],
-    t: -1,
-  };
-}
-
 function vtkQuad(publicAPI, model) {
   // Set our className
   model.classHierarchy.push('vtkQuad');
@@ -24,12 +14,16 @@ function vtkQuad(publicAPI, model) {
   publicAPI.getNumberOfEdges = () => 4;
   publicAPI.getNumberOfFaces = () => 0;
 
-  publicAPI.intersectWithLine = (p1, p2, tol, x, pcoords) => {
+  publicAPI.intersectWithLine = (p1, p2, tol) => {
+    const x = [0, 0, 0];
+    const pcoords = [0, 0, 0];
     let outObj = {
       subId: 0,
       t: Number.MAX_VALUE,
       intersect: 0,
       betweenPoints: false,
+      x,
+      pcoords,
     };
     let diagonalCase;
     const point0 = model.points.getPoint(0, []);
@@ -79,11 +73,7 @@ function vtkQuad(publicAPI, model) {
     }
 
     let firstIntersect;
-    const firstIntersectTmpObj = intersectionStruct();
-
     let secondIntersect;
-    const secondIntersectTmpObj = intersectionStruct();
-
     let useFirstIntersection;
     let useSecondIntersection;
 
@@ -92,24 +82,12 @@ function vtkQuad(publicAPI, model) {
         points.setPoint(0, ...point0);
         points.setPoint(1, ...point1);
         points.setPoint(2, ...point2);
-        firstIntersect = model.triangle.intersectWithLine(
-          p1,
-          p2,
-          tol,
-          firstIntersectTmpObj.x,
-          firstIntersectTmpObj.pCoords
-        );
+        firstIntersect = model.triangle.intersectWithLine(p1, p2, tol);
 
         points.setPoint(0, ...point2);
         points.setPoint(1, ...point3);
         points.setPoint(2, ...point0);
-        secondIntersect = model.triangle.intersectWithLine(
-          p1,
-          p2,
-          tol,
-          secondIntersectTmpObj.x,
-          secondIntersectTmpObj.pCoords
-        );
+        secondIntersect = model.triangle.intersectWithLine(p1, p2, tol);
 
         useFirstIntersection =
           firstIntersect.intersect && secondIntersect.intersect
@@ -123,27 +101,27 @@ function vtkQuad(publicAPI, model) {
 
         if (useFirstIntersection) {
           outObj = firstIntersect;
+          x[0] = firstIntersect.x[0];
+          x[1] = firstIntersect.x[1];
+          x[2] = firstIntersect.x[2];
 
-          x[0] = firstIntersectTmpObj.x[0];
-          x[1] = firstIntersectTmpObj.x[1];
-          x[2] = firstIntersectTmpObj.x[2];
-
-          pcoords[0] =
-            firstIntersectTmpObj.pCoords[0] + firstIntersectTmpObj.pCoords[1];
-          pcoords[1] = firstIntersectTmpObj.pCoords[1];
-          pcoords[2] = firstIntersectTmpObj.pCoords[2];
+          pcoords[0] = firstIntersect.pcoords[0] + firstIntersect.pcoords[1];
+          pcoords[1] = firstIntersect.pcoords[1];
+          pcoords[2] = firstIntersect.pcoords[2];
+          outObj.x = x;
+          outObj.pcoords = pcoords;
         } else if (useSecondIntersection) {
           outObj = secondIntersect;
-          x[0] = secondIntersectTmpObj.x[0];
-          x[1] = secondIntersectTmpObj.x[1];
-          x[2] = secondIntersectTmpObj.x[2];
+          x[0] = secondIntersect.x[0];
+          x[1] = secondIntersect.x[1];
+          x[2] = secondIntersect.x[2];
 
           pcoords[0] =
-            1.0 -
-            (secondIntersectTmpObj.pCoords[0] +
-              secondIntersectTmpObj.pCoords[1]);
-          pcoords[1] = 1 - secondIntersectTmpObj.pCoords[1];
-          pcoords[2] = secondIntersectTmpObj.pCoords[2];
+            1.0 - (secondIntersect.pcoords[0] + secondIntersect.pcoords[1]);
+          pcoords[1] = 1 - secondIntersect.pcoords[1];
+          pcoords[2] = secondIntersect.pcoords[2];
+          outObj.x = x;
+          outObj.pcoords = pcoords;
         }
 
         break;
@@ -151,24 +129,12 @@ function vtkQuad(publicAPI, model) {
         points.setPoint(0, ...point0);
         points.setPoint(1, ...point1);
         points.setPoint(2, ...point3);
-        firstIntersect = model.triangle.intersectWithLine(
-          p1,
-          p2,
-          tol,
-          firstIntersectTmpObj.x,
-          firstIntersectTmpObj.pCoords
-        );
+        firstIntersect = model.triangle.intersectWithLine(p1, p2, tol);
 
         points.setPoint(0, ...point2);
         points.setPoint(1, ...point3);
         points.setPoint(2, ...point1);
-        secondIntersect = model.triangle.intersectWithLine(
-          p1,
-          p2,
-          tol,
-          secondIntersectTmpObj.x,
-          secondIntersectTmpObj.pCoords
-        );
+        secondIntersect = model.triangle.intersectWithLine(p1, p2, tol);
 
         useFirstIntersection =
           firstIntersect.intersect && secondIntersect.intersect
@@ -182,22 +148,26 @@ function vtkQuad(publicAPI, model) {
 
         if (useFirstIntersection) {
           outObj = firstIntersect;
-          x[0] = firstIntersectTmpObj.x[0];
-          x[1] = firstIntersectTmpObj.x[1];
-          x[2] = firstIntersectTmpObj.x[2];
+          x[0] = firstIntersect.x[0];
+          x[1] = firstIntersect.x[1];
+          x[2] = firstIntersect.x[2];
 
-          pcoords[0] = firstIntersectTmpObj.pCoords[0];
-          pcoords[1] = firstIntersectTmpObj.pCoords[1];
-          pcoords[2] = firstIntersectTmpObj.pCoords[2];
+          pcoords[0] = firstIntersect.pcoords[0];
+          pcoords[1] = firstIntersect.pcoords[1];
+          pcoords[2] = firstIntersect.pcoords[2];
+          outObj.x = x;
+          outObj.pcoords = pcoords;
         } else if (useSecondIntersection) {
           outObj = secondIntersect;
 
-          x[0] = secondIntersectTmpObj.x[0];
-          x[1] = secondIntersectTmpObj.x[1];
-          x[2] = secondIntersectTmpObj.x[2];
-          pcoords[0] = 1 - secondIntersectTmpObj.pCoords[0];
-          pcoords[1] = 1 - secondIntersectTmpObj.pCoords[1];
-          pcoords[2] = secondIntersectTmpObj.pCoords[2];
+          x[0] = secondIntersect.x[0];
+          x[1] = secondIntersect.x[1];
+          x[2] = secondIntersect.x[2];
+          pcoords[0] = 1 - secondIntersect.pcoords[0];
+          pcoords[1] = 1 - secondIntersect.pcoords[1];
+          pcoords[2] = secondIntersect.pcoords[2];
+          outObj.x = x;
+          outObj.pcoords = pcoords;
         }
         break;
       default:

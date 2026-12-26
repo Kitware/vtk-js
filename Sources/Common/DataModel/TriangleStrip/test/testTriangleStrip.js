@@ -271,17 +271,16 @@ it('vtkTriangleStrip - intersectWithLine', () => {
   const p1 = [0, 1, 0];
   const p2 = [0, 1, 1];
   const tol = 0.01;
-  const x = [];
-  const pcoords = [];
-  // const subId = [0];
 
-  const result = triangleStrip.intersectWithLine(p1, p2, tol, x, pcoords);
+  const result = triangleStrip.intersectWithLine(p1, p2, tol);
   expect(result.intersect, 'Should intersect with line').toBeTruthy();
+  expect(result.x).toHaveLength(3);
+  expect(result.pcoords).toHaveLength(3);
 
   // Line that doesn't intersect
   const p3 = [-2, 0, 0];
   const p4 = [-1, 0, 0];
-  const result2 = triangleStrip.intersectWithLine(p3, p4, tol, x, pcoords);
+  const result2 = triangleStrip.intersectWithLine(p3, p4, tol);
   expect(
     result2.intersect,
     'Should not intersect with line outside strip'
