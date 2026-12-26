@@ -1,4 +1,5 @@
 import { it, expect } from 'vitest';
+import { mat4 } from 'gl-matrix';
 import vtkMapper from 'vtk.js/Sources/Rendering/Core/Mapper';
 import vtkPlane from 'vtk.js/Sources/Common/DataModel/Plane';
 
@@ -37,4 +38,20 @@ it('Test vtkAbstractMapper publicAPI', () => {
       expect(normal[j]).toBe(refNormal[j]);
     }
   }
+});
+
+it('getClippingPlaneInDataCoords takes a column-major matrix', () => {
+  const mapper = vtkMapper.newInstance();
+  mapper.addClippingPlane(
+    vtkPlane.newInstance({ origin: [5, 0, 0], normal: [1, 0, 0] })
+  );
+  const dataToWorld = mat4.create();
+  mat4.translate(dataToWorld, dataToWorld, [3, 0, 0]);
+  mat4.scale(dataToWorld, dataToWorld, [2, 1, 1]);
+
+  const plane = [];
+  mapper.getClippingPlaneInDataCoords(dataToWorld, 0, plane);
+
+  // World x = 5 is data x = 1
+  expect(plane).toEqual([2, 0, 0, -2]);
 });

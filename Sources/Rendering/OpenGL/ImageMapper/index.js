@@ -783,27 +783,17 @@ function vtkOpenGLImageMapper(publicAPI, model) {
       const inverseShiftScaleMatrix = shiftScaleEnabled
         ? cellBO.getCABO().getInverseShiftAndScaleMatrix()
         : null;
-      const mat = inverseShiftScaleMatrix
-        ? mat4.copy(model.imagematinv, actor.getMatrix())
-        : actor.getMatrix();
+      const mat = mat4.transpose(model.imagematinv, actor.getMatrix());
       if (inverseShiftScaleMatrix) {
-        mat4.transpose(mat, mat);
         mat4.multiply(mat, mat, inverseShiftScaleMatrix);
-        mat4.transpose(mat, mat);
       }
 
-      // transform crop plane normal with transpose(inverse(worldToIndex))
-      mat4.transpose(model.imagemat, model.currentInput.getIndexToWorld());
-      mat4.multiply(model.imagematinv, mat, model.imagemat);
+      mat4.multiply(mat, model.currentInput.getIndexToWorld(), mat);
 
       const planeEquations = [];
       for (let i = 0; i < numClipPlanes; i++) {
         const planeEquation = [];
-        model.renderable.getClippingPlaneInDataCoords(
-          model.imagematinv,
-          i,
-          planeEquation
-        );
+        model.renderable.getClippingPlaneInDataCoords(mat, i, planeEquation);
 
         for (let j = 0; j < 4; j++) {
           planeEquations.push(planeEquation[j]);
