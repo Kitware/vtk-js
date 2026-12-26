@@ -93,6 +93,8 @@ function vtkPDBReader(publicAPI, model) {
           let elem = '';
           if (iSize >= 78) {
             elem = linebuf.substr(76, 2).replace(/\s+/g, '');
+            // PDB files write "FE", elements.json uses "Fe"
+            elem = macro.capitalize(elem.toLowerCase());
           }
           if (elem === '') {
             // if element symbol was not specified, just use the "Atom name".
