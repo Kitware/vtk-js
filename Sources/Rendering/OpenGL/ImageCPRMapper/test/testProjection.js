@@ -120,16 +120,16 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
   () => {
     const gc = testUtils.createGarbageCollector();
     // The slab is centered on y = 1 and samples y = -7, -5, ..., 9. Only
-    // y = 1, 3, 5, 7 are inside, where the image reads 0.5, 2.5, 4.5, 6.5
-    // (the value is y, linearly interpolated). Their average is 3.5;
-    // counting the outside samples as the edge texels gives about 2.3.
+    // y = 1, 3, 5, 7 are inside, where the image reads 1, 3, 5, 7 (the
+    // value is y). Their average is 4; counting the outside samples as the
+    // edge texels gives about 2.6.
     const red = renderProjectedValue(gc, (_i, j) => j, {
       mode: ProjectionMode.AVERAGE,
       slabThickness: 16,
       centerlineY: 1,
     });
-    expect(red).toBeGreaterThan(80);
-    expect(red).toBeLessThan(100);
+    expect(red).toBeGreaterThan(90);
+    expect(red).toBeLessThan(115);
     gc.releaseResources();
   }
 );
@@ -139,15 +139,15 @@ it.skipIf(__VTK_TEST_NO_WEBGL__).each(projectionModes)(
   (_name, mode) => {
     const gc = testUtils.createGarbageCollector();
     // Two samples at y = -19 and y = 21 are both outside. The center, y = 1,
-    // reads 0.5; the clamped edge texels would give 0 and 7.
+    // reads 1; the clamped edge texels would give 0 and 7.
     const red = renderProjectedValue(gc, (_i, j) => j, {
       mode,
       slabThickness: 40,
       numberOfSamples: 2,
       centerlineY: 1,
     });
-    expect(red).toBeGreaterThan(5);
-    expect(red).toBeLessThan(25);
+    expect(red).toBeGreaterThan(15);
+    expect(red).toBeLessThan(35);
     gc.releaseResources();
   }
 );
