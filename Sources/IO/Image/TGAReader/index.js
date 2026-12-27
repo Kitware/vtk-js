@@ -372,7 +372,7 @@ function vtkTGAReader(publicAPI, model) {
       let localOffset = 0;
       const pixels = new Uint8Array(pixelSize);
 
-      while (offset < pixelTotal && localOffset < pixelTotal) {
+      while (offset < data.length && localOffset < pixelTotal) {
         c = data[offset++];
         count = (c & 0x7f) + 1;
 
