@@ -121,3 +121,39 @@ it('Test XML uncompressed binary Float64 data with a UInt32 header', () => {
     -7, 0, 2147483647,
   ]);
 });
+
+it('Test raw appended data ending with a newline byte is read in full', () => {
+  // Raw appended data as written by VTK: a UInt32 byte count, then the values.
+  // The last value is 10, the same byte as '\n'.
+  const head = `<VTKFile type="ImageData" version="0.1" byte_order="LittleEndian" header_type="UInt32">
+  <ImageData WholeExtent="0 3 0 0 0 0" Origin="0 0 0" Spacing="1 1 1">
+    <Piece Extent="0 3 0 0 0 0">
+      <PointData Scalars="labels">
+        <DataArray type="UInt8" Name="labels" format="appended" offset="0" />
+      </PointData>
+      <CellData>
+      </CellData>
+    </Piece>
+  </ImageData>
+  <AppendedData encoding="raw">
+   _`;
+  const tail = '\n  </AppendedData>\n</VTKFile>\n';
+  const values = [0, 1, 2, 10];
+
+  const enc = new TextEncoder();
+  const headBytes = enc.encode(head);
+  const tailBytes = enc.encode(tail);
+  const data = new Uint8Array([4, 0, 0, 0, ...values]);
+  const fileBytes = new Uint8Array(
+    headBytes.length + data.length + tailBytes.length
+  );
+  fileBytes.set(headBytes, 0);
+  fileBytes.set(data, headBytes.length);
+  fileBytes.set(tailBytes, headBytes.length + data.length);
+
+  const reader = vtkXMLImageDataReader.newInstance();
+  reader.parseAsArrayBuffer(fileBytes.buffer);
+  const scalars = reader.getOutputData().getPointData().getScalars();
+
+  expect(Array.from(scalars.getData())).toEqual(values);
+});
