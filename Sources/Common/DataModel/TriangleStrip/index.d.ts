@@ -5,7 +5,7 @@ import vtkPoints from '../../Core/Points';
 import vtkCell, { ICellInitialValues } from '../Cell';
 import vtkDataSetAttributes from '../DataSetAttributes';
 import vtkPointLocator from '../PointLocator';
-import vtkLine from '../Line';
+import vtkLine, { IIntersectWithLine } from '../Line';
 import vtkTriangle from '../Triangle';
 
 export interface ITriangleStripInitialValues extends ICellInitialValues {
@@ -167,7 +167,8 @@ export interface vtkTriangleStrip extends vtkCell {
    * @param {Number} tol Tolerance for intersection
    * @param {Vector3} x Intersection point
    * @param {Vector3} pcoords Parametric coordinates of the intersection
-   * @returns {Boolean} True if the line intersects the triangle strip
+   * @returns The intersection, where `subId` is the index of the triangle in
+   * the strip, or false if there is none
    */
   intersectWithLine(
     p1: Vector3,
@@ -175,7 +176,7 @@ export interface vtkTriangleStrip extends vtkCell {
     tol: number,
     x: Vector3,
     pcoords: Vector3
-  ): boolean;
+  ): IIntersectWithLine | false;
 
   /**
    * Triangulate the triangle strip.

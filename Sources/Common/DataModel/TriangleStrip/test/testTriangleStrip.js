@@ -288,6 +288,59 @@ it('vtkTriangleStrip - intersectWithLine', () => {
   ).toBeFalsy();
 });
 
+it('vtkTriangleStrip - intersectWithLine with any point ids', () => {
+  const points = vtkPoints.newInstance();
+  // The first two points are not in the strip
+  points.setData(
+    Float32Array.from([
+      9, 9, 9, 8, 8, 8, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 1, 0, 0, 2,
+    ])
+  );
+  const triangleStrip = vtkTriangleStrip.newInstance();
+  triangleStrip.initialize(points, [2, 3, 4, 5]);
+
+  const x = [];
+  const pcoords = [];
+  let result = triangleStrip.intersectWithLine(
+    [0.2, 0.3, 5],
+    [0.2, 0.3, -5],
+    0.001,
+    x,
+    pcoords
+  );
+  expect(result.intersect).toBeTruthy();
+  expect(result.subId).toBe(0);
+  expect(result.t).toBeCloseTo(0.5);
+  expect(x[0]).toBeCloseTo(0.2);
+  expect(x[1]).toBeCloseTo(0.3);
+  expect(x[2]).toBeCloseTo(0);
+  expect(pcoords[0]).toBeCloseTo(0.2);
+  expect(pcoords[1]).toBeCloseTo(0.3);
+
+  result = triangleStrip.intersectWithLine(
+    [0.7, 0.7, 5],
+    [0.7, 0.7, -5],
+    0.001,
+    x,
+    pcoords
+  );
+  expect(result.subId).toBe(1);
+
+  // When the strip folds over itself, the nearest triangle wins
+  points.setPoint(5, 1, 0, 2);
+  points.setPoint(6, 0, 0, 2);
+  triangleStrip.initialize(points, [2, 3, 4, 5, 6]);
+  result = triangleStrip.intersectWithLine(
+    [0.1, 0.1, 5],
+    [0.1, 0.1, -5],
+    0.001,
+    x,
+    pcoords
+  );
+  expect(result.subId).toBe(2);
+  expect(x[2]).toBeCloseTo(1.8);
+});
+
 it('vtkTriangleStrip - clip', () => {
   const triangleStrip = vtkTriangleStrip.newInstance();
   const points = vtkPoints.newInstance();

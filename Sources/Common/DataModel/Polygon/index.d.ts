@@ -1,9 +1,11 @@
-import { vtkObject } from '../../../interfaces';
-import { Bounds, TypedArray, Vector3 } from '../../../types';
+import { Bounds, CellType, TypedArray, Vector3 } from '../../../types';
 import vtkPoints from '../../Core/Points';
+import vtkCell, { ICellInitialValues } from '../Cell';
+import { IIntersectWithLine } from '../Line';
+import { IEvaluatePositionResult } from '../Triangle';
 import { PolygonWithPointIntersectionState } from './Constants';
 
-export interface IPolygonInitialValues {
+export interface IPolygonInitialValues extends ICellInitialValues {
   firstPoint?: Vector3;
   pointCount?: number;
   tris?: Vector3[];
@@ -17,14 +19,69 @@ export interface IPolygonInitialValues {
  */
 export type PolygonIntersectionState = PolygonWithPointIntersectionState;
 
-export interface vtkPolygon extends vtkObject {
+export interface vtkPolygon extends vtkCell {
+  /**
+   * Determine the global coordinates and the interpolation weights of a
+   * parametric position. There is a weight for each point of the polygon.
+   * The points must be set with `initialize`.
+   * @param {Vector3} pcoords The parametric coordinates.
+   * @param {Vector3} x The global coordinates, filled in place.
+   * @param {Number[]} weights The interpolation weights, filled in place.
+   */
+  evaluateLocation(pcoords: Vector3, x: Vector3, weights: number[]): void;
+
+  /**
+   * Evaluate whether a point is inside (1), outside (0) or indeterminate (-1),
+   * when the polygon is degenerate. Compute the parametric coordinates, the
+   * squared distance to the polygon and the interpolation weights.
+   * The points must be set with `initialize`.
+   * @param {Vector3} x The point coordinates.
+   * @param {Vector3|null} closestPoint The closest point, filled in place. The
+   * distance is only computed if it is given.
+   * @param {Vector3} pcoords The parametric coordinates, filled in place.
+   * @param {Number[]} weights The interpolation weights, filled in place.
+   */
+  evaluatePosition(
+    x: Vector3,
+    closestPoint: Vector3 | null,
+    pcoords: Vector3,
+    weights: number[]
+  ): IEvaluatePositionResult;
+
+  /**
+   * Get the topological dimension of the cell.
+   */
+  getCellDimension(): number;
+
+  /**
+   * Get the type of the cell.
+   */
+  getCellType(): CellType;
+
   /**
    * Get the array of triangles that triangulate the polygon.
    */
   getPointArray(): Vector3[];
 
   /**
-   * Set the polygon's points.
+   * Compute the intersection of a line with the polygon, which can be concave.
+   * The points must be set with `initialize`.
+   * @param {Vector3} p1 The first point of the line.
+   * @param {Vector3} p2 The second point of the line.
+   * @param {Number} tol The tolerance to use.
+   * @param {Vector3} x The intersection point, filled in place.
+   * @param {Vector3} pcoords The parametric coordinates, filled in place.
+   */
+  intersectWithLine(
+    p1: Vector3,
+    p2: Vector3,
+    tol: number,
+    x: Vector3,
+    pcoords: Vector3
+  ): IIntersectWithLine;
+
+  /**
+   * Set the points to triangulate.
    * @param {Vector3[]} points The polygon's points.
    */
   setPoints(points: Vector3[]): void;
