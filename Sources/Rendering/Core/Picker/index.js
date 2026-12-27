@@ -100,6 +100,7 @@ function vtkPicker(publicAPI, model) {
   function pick3DInternal(renderer, tolerance, p1World, p2World) {
     const p1Mapper = new Float64Array(4);
     const p2Mapper = new Float64Array(4);
+    const worldToMapper = new Float64Array(16);
 
     const ray = [];
     const hitPosition = [];
@@ -133,13 +134,15 @@ function vtkPicker(publicAPI, model) {
       // The prop is candidate for picking:
       // - get its composite matrix and invert it
       // - use the inverted matrix to transform the ray points into mapper coordinates
-      model.transformMatrix = prop.getMatrix().slice(0);
-      mat4.transpose(model.transformMatrix, model.transformMatrix);
+      // vtkProp3D stores its matrix in row-major order
+      model.transformMatrix = mat4.transpose(
+        new Float64Array(16),
+        prop.getMatrix()
+      );
+      mat4.invert(worldToMapper, model.transformMatrix);
 
-      mat4.invert(model.transformMatrix, model.transformMatrix);
-
-      vec4.transformMat4(p1Mapper, p1World, model.transformMatrix);
-      vec4.transformMat4(p2Mapper, p2World, model.transformMatrix);
+      vec4.transformMat4(p1Mapper, p1World, worldToMapper);
+      vec4.transformMat4(p2Mapper, p2World, worldToMapper);
 
       vec3.scale(p1Mapper, p1Mapper, 1 / p1Mapper[3]);
       vec3.scale(p2Mapper, p2Mapper, 1 / p2Mapper[3]);
@@ -157,7 +160,7 @@ function vtkPicker(publicAPI, model) {
         : [...vtkBoundingBox.INIT_BOUNDS];
 
       if (vtkBoundingBox.intersectBox(bounds, p1Mapper, ray, hitPosition, [])) {
-        mat4.getScaling(transformScale, model.transformMatrix);
+        mat4.getScaling(transformScale, worldToMapper);
 
         const t = model.intersectWithLine(
           p1Mapper,

@@ -74,14 +74,14 @@ export interface vtkAbstractMapper extends vtkAbstractMapperBase {
   /**
    * Get the ith clipping plane as a homogeneous plane equation.
    * Use getNumberOfClippingPlanes() to get the number of planes.
-   * This API expects a coordinates-to-world matrix and preserves the legacy
-   * behavior used by existing data-coordinate callers.
-   * @param {mat4} propMatrix
+   * This API expects a coordinates-to-world matrix in gl-matrix (column-major)
+   * order. vtkProp3D.getMatrix() is row-major and has to be transposed first.
+   * @param {mat4} coordsToWorld
    * @param {Number} i
    * @param {Number[]} hnormal
    */
   getClippingPlaneInDataCoords(
-    propMatrix: mat4,
+    coordsToWorld: mat4,
     i: number,
     hnormal: number[]
   ): void;

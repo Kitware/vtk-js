@@ -7,7 +7,7 @@ import vtkTriangle from 'vtk.js/Sources/Common/DataModel/Triangle';
 import vtkQuad from 'vtk.js/Sources/Common/DataModel/Quad';
 import * as vtkMath from 'vtk.js/Sources/Common/Core/Math';
 import { CellType } from 'vtk.js/Sources/Common/DataModel/CellTypes/Constants';
-import { vec3, vec4 } from 'gl-matrix';
+import { mat3, vec3, vec4 } from 'gl-matrix';
 import vtkBox from 'vtk.js/Sources/Common/DataModel/Box';
 
 // ----------------------------------------------------------------------------
@@ -23,7 +23,7 @@ function createCellMap() {
   };
 }
 
-function clipLineWithPlane(mapper, matrix, p1, p2) {
+function clipLineWithPlanes(mapper, matrix, p1, p2) {
   const outObj = { planeId: -1, t1: 0.0, t2: 1.0, intersect: 0 };
   const nbClippingPlanes = mapper.getNumberOfClippingPlanes();
   const plane = [];
@@ -37,7 +37,7 @@ function clipLineWithPlane(mapper, matrix, p1, p2) {
 
     // If both distances are negative, both points are outside
     if (d1 < 0 && d2 < 0) {
-      return 0;
+      return outObj;
     }
 
     if (d1 < 0 || d2 < 0) {
@@ -77,7 +77,7 @@ function clipLineWithPlane(mapper, matrix, p1, p2) {
 // ----------------------------------------------------------------------------
 
 export const STATIC = {
-  clipLineWithPlane,
+  clipLineWithPlanes,
 };
 
 // ----------------------------------------------------------------------------
@@ -89,6 +89,7 @@ function vtkCellPicker(publicAPI, model) {
   model.classHierarchy.push('vtkCellPicker');
 
   const superClass = { ...publicAPI };
+  const normalMatrix = new Float64Array(9);
 
   function resetCellPickerInfo() {
     model.cellId = -1;
@@ -178,7 +179,7 @@ function vtkCellPicker(publicAPI, model) {
 
     const vtkCellPickerPlaneTol = 1e-14;
 
-    const clipLine = clipLineWithPlane(
+    const clipLine = clipLineWithPlanes(
       mapper,
       model.transformMatrix,
       p1,
@@ -189,6 +190,8 @@ function vtkCellPicker(publicAPI, model) {
     if (mapper && !clipLine.intersect) {
       return Number.MAX_VALUE;
     }
+    t1 = clipLine.t1;
+    t2 = clipLine.t2;
 
     if (mapper.isA('vtkImageMapper') || mapper.isA('vtkImageArrayMapper')) {
       const pickData = mapper.intersectWithLineForCellPicking(p1, p2);
@@ -224,8 +227,8 @@ function vtkCellPicker(publicAPI, model) {
     if (tMin < model.globalTMin) {
       model.globalTMin = tMin;
       if (
-        Math.abs(tMin - t1) < vtkCellPickerPlaneTol &&
-        clipLine.clippingPlaneId >= 0
+        Math.abs(tMin - clipLine.t1) < vtkCellPickerPlaneTol &&
+        clipLine.planeId >= 0
       ) {
         model.mapperPosition[0] = p1[0] * (1 - t1) + p2[0] * t1;
         model.mapperPosition[1] = p1[1] * (1 - t1) + p2[1] * t1;
@@ -233,7 +236,7 @@ function vtkCellPicker(publicAPI, model) {
         const plane = [];
         mapper.getClippingPlaneInDataCoords(
           model.transformMatrix,
-          clipLine.clippingPlaneId,
+          clipLine.planeId,
           plane
         );
         vtkMath.normalize(plane);
@@ -247,20 +250,9 @@ function vtkCellPicker(publicAPI, model) {
         model.mapperPosition,
         model.transformMatrix
       );
-      // Transform vector
-      const mat = model.transformMatrix;
-      model.mapperNormal[0] =
-        mat[0] * model.pickNormal[0] +
-        mat[4] * model.pickNormal[1] +
-        mat[8] * model.pickNormal[2];
-      model.mapperNormal[1] =
-        mat[1] * model.pickNormal[0] +
-        mat[5] * model.pickNormal[1] +
-        mat[9] * model.pickNormal[2];
-      model.mapperNormal[2] =
-        mat[2] * model.pickNormal[0] +
-        mat[6] * model.pickNormal[1] +
-        mat[10] * model.pickNormal[2];
+      mat3.normalFromMat4(normalMatrix, model.transformMatrix);
+      vec3.transformMat3(model.pickNormal, model.mapperNormal, normalMatrix);
+      vtkMath.normalize(model.pickNormal);
     }
     return tMin;
   };

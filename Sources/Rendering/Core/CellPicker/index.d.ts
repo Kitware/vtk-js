@@ -102,19 +102,19 @@ export interface vtkCellPicker extends vtkPicker {
   pick(selection: any, renderer: vtkRenderer): void;
 }
 
-interface IClipLineWithPlaneResult {
+interface IClipLineWithPlanesResult {
   planeId: number;
   t1: number;
   t2: number;
   intersect: 0 | 1;
 }
 
-declare function clipLineWithPlane(
+declare function clipLineWithPlanes(
   mapper: vtkMapper,
   matrix: mat4,
   p1: Vector3,
   p2: Vector3
-): IClipLineWithPlaneResult | 0;
+): IClipLineWithPlanesResult;
 
 /**
  * Method use to decorate a given object (publicAPI+model) with vtkCellPicker characteristics.
@@ -140,9 +140,9 @@ export function newInstance(
 export declare const vtkCellPicker: {
   newInstance: typeof newInstance;
   extend: typeof extend;
-  clipLineWithPlane: typeof clipLineWithPlane;
+  clipLineWithPlanes: typeof clipLineWithPlanes;
 };
 export declare const STATIC: Readonly<{
-  clipLineWithPlane: typeof clipLineWithPlane;
+  clipLineWithPlanes: typeof clipLineWithPlanes;
 }>;
 export default vtkCellPicker;

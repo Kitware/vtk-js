@@ -1265,13 +1265,9 @@ function vtkOpenGLPolyDataMapper(publicAPI, model) {
       const inverseShiftScaleMatrix = shiftScaleEnabled
         ? cellBO.getCABO().getInverseShiftAndScaleMatrix()
         : null;
-      const mat = inverseShiftScaleMatrix
-        ? mat4.copy(model.tmpMat4, actor.getMatrix())
-        : actor.getMatrix();
+      const mat = mat4.transpose(model.tmpMat4, actor.getMatrix());
       if (inverseShiftScaleMatrix) {
-        mat4.transpose(mat, mat);
         mat4.multiply(mat, mat, inverseShiftScaleMatrix);
-        mat4.transpose(mat, mat);
       }
 
       for (let i = 0; i < numClipPlanes; i++) {
