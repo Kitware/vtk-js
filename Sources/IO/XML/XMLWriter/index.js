@@ -16,6 +16,28 @@ function compressBlock(uncompressed) {
   return zlibSync(uncompressed);
 }
 
+function encodeUncompressed(dataArray) {
+  const data = dataArray.getData();
+  const byteLength =
+    dataArray.getNumberOfValues() * dataArray.getElementComponentSize();
+  const bytes = new Uint8Array(Uint32Array.BYTES_PER_ELEMENT + byteLength);
+  new Uint32Array(bytes.buffer, 0, 1)[0] = byteLength;
+  bytes.set(
+    new Uint8Array(data.buffer, data.byteOffset, byteLength),
+    Uint32Array.BYTES_PER_ELEMENT
+  );
+  return fromArrayBuffer(bytes.buffer);
+}
+
+function appendData(rootEle, data) {
+  const appendedEle =
+    rootEle.find((child) => child.node.nodeName === 'AppendedData') ||
+    rootEle.ele('AppendedData', { encoding: 'base64' }).txt('_');
+  const offset = appendedEle.node.textContent.length - 1;
+  appendedEle.node.textContent += data;
+  return offset;
+}
+
 function processDataArray(
   dataArray,
   format,
@@ -25,7 +47,10 @@ function processDataArray(
   if (format === FormatTypes.ASCII) {
     return dataArray.getData().join(' ');
   }
-  if (format === FormatTypes.BINARY) {
+  if (format === FormatTypes.BINARY || format === FormatTypes.APPENDED) {
+    if (!compressor) {
+      return encodeUncompressed(dataArray);
+    }
     if (compressor === 'vtkZLibDataCompressor') {
       // ----------------------------------------------------------------------
       // Layout of the data
@@ -81,9 +106,6 @@ function processDataArray(
     }
     throw new Error('Only vtkZLibDataCompressor is supported');
   }
-  if (format === FormatTypes.APPENDED) {
-    throw new Error('Appended format is not supported');
-  }
   throw new Error('Format is not supported');
 }
 
@@ -96,17 +118,20 @@ function vtkXMLWriter(publicAPI, model) {
   model.classHierarchy.push('vtkXMLWriter');
 
   // Can be overridden in subclass
-  publicAPI.create = (dataObject) =>
-    create()
+  publicAPI.create = (dataObject) => {
+    const rootEle = create()
       .ele('VTKFile')
       .att('type', model.dataType)
       .att('version', '0.1')
       .att('byte_order', 'LittleEndian')
-      .att('header_type', 'UInt32')
-      .att(
-        'compressor',
-        model.format === FormatTypes.ASCII ? '' : 'vtkZLibDataCompressor'
-      );
+      .att('header_type', 'UInt32');
+    if (model.format === FormatTypes.ASCII) {
+      rootEle.att('compressor', '');
+    } else if (model.compressor) {
+      rootEle.att('compressor', model.compressor);
+    }
+    return rootEle;
+  };
 
   publicAPI.write = (object) => publicAPI.create(object).end({ pretty: true });
 
@@ -143,23 +168,26 @@ function vtkXMLWriter(publicAPI, model) {
     return datasetAttributesEle;
   };
 
-  publicAPI.processDataArray = (parentEle, scalars) =>
-    parentEle
-      .ele('DataArray', {
-        type: TYPED_ARRAY[scalars.getDataType()],
-        Name: scalars.getName(),
-        format: publicAPI.getFormat(),
-        RangeMin: scalars.getRange()[0],
-        RangeMax: scalars.getRange()[1],
-        NumberOfComponents: scalars.getNumberOfComponents(),
-      })
-      .txt(
-        processDataArray(
-          scalars,
-          publicAPI.getFormat(),
-          publicAPI.getBlockSize()
-        )
-      );
+  publicAPI.processDataArray = (parentEle, scalars) => {
+    const format = publicAPI.getFormat();
+    const dataArrayEle = parentEle.ele('DataArray', {
+      type: TYPED_ARRAY[scalars.getDataType()],
+      Name: scalars.getName(),
+      format,
+      RangeMin: scalars.getRange()[0],
+      RangeMax: scalars.getRange()[1],
+      NumberOfComponents: scalars.getNumberOfComponents(),
+    });
+    const data = processDataArray(
+      scalars,
+      format,
+      publicAPI.getBlockSize(),
+      publicAPI.getCompressor() || null
+    );
+    return format === FormatTypes.APPENDED
+      ? dataArrayEle.att('offset', appendData(parentEle.root(), data))
+      : dataArrayEle.txt(data);
+  };
 
   publicAPI.requestData = (inData, outData) => {
     model.file = publicAPI.write(inData);
@@ -174,6 +202,7 @@ const DEFAULT_VALUES = {
   blockSize: 1024,
   // file: null,
   format: FormatTypes.BINARY,
+  compressor: 'vtkZLibDataCompressor',
 };
 
 // ----------------------------------------------------------------------------
@@ -183,7 +212,7 @@ export function extend(publicAPI, model, initialValues = {}) {
 
   // Build VTK API
   macro.obj(publicAPI, model);
-  macro.setGet(publicAPI, model, ['blockSize', 'format']);
+  macro.setGet(publicAPI, model, ['blockSize', 'format', 'compressor']);
   macro.get(publicAPI, model, ['file']);
   macro.algo(publicAPI, model, 1, 0);
 
