@@ -170,21 +170,13 @@ function vtkThresholdPoints(publicAPI, model) {
         oldPolysData.length
       );
       const newPointIds = []; // first point starts at [1]
-      const firstPointIndex = cellType === 'verts' ? 0 : 1;
-      let numberOfPoints = 1;
+      let numberOfPoints = 0;
       let newP = 0;
-      for (
-        let c = 0;
-        c < oldPolysData.length;
-        c += numberOfPoints + firstPointIndex
-      ) {
-        if (firstPointIndex === 1) {
-          // not for verts
-          numberOfPoints = oldPolysData[c];
-        }
+      for (let c = 0; c < oldPolysData.length; c += numberOfPoints + 1) {
+        numberOfPoints = oldPolysData[c];
         let keepCell = true;
 
-        for (let p = firstPointIndex; p <= numberOfPoints; ++p) {
+        for (let p = 1; p <= numberOfPoints; ++p) {
           const { found, index } = binarySearch(
             thresholdedPointIds,
             oldPolysData[c + p]
@@ -197,7 +189,7 @@ function vtkThresholdPoints(publicAPI, model) {
         }
         if (keepCell) {
           newCellData[newP++] = numberOfPoints;
-          for (let p = firstPointIndex; p <= numberOfPoints;) {
+          for (let p = 1; p <= numberOfPoints;) {
             newCellData[newP++] = newPointIds[p++];
           }
         }
