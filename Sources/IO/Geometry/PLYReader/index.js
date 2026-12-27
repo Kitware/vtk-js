@@ -151,8 +151,8 @@ function postProcess(
 
   // Initialize base points
   for (let vertIdx = 0; vertIdx < nbVerts; vertIdx++) {
-    let a = vertIdx * 3 + 0;
-    let b = vertIdx * 3 + 1;
+    const a = vertIdx * 3 + 0;
+    const b = vertIdx * 3 + 1;
     const c = vertIdx * 3 + 2;
 
     pointValues[a] = buffer.vertices[a];
@@ -166,10 +166,10 @@ function postProcess(
     }
 
     if (hasVertTCoords) {
-      a = vertIdx * 2 + 0;
-      b = vertIdx * 2 + 1;
-      tcoordsArray[a] = buffer.uvs[a];
-      tcoordsArray[b] = buffer.uvs[b];
+      const u = vertIdx * 2 + 0;
+      const v = vertIdx * 2 + 1;
+      tcoordsArray[u] = buffer.uvs[u];
+      tcoordsArray[v] = buffer.uvs[v];
     } else {
       // Initialize with sentinel value
       tcoordsArray[vertIdx * 2] = -1;
