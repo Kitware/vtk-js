@@ -134,15 +134,17 @@ function vtkLine(publicAPI, model) {
   }
 
   publicAPI.getCellDimension = () => 1;
-  publicAPI.intersectWithLine = (p1, p2, tol, x, pcoords) => {
+  publicAPI.intersectWithLine = (p1, p2, tol) => {
+    const x = [0, 0, 0];
+    const pcoords = [0, 0, 0];
     const outObj = {
       intersect: 0,
       t: Number.MAX_VALUE,
       subId: 0,
       betweenPoints: null,
+      x,
+      pcoords,
     };
-    pcoords[1] = 0.0;
-    pcoords[2] = 0.0;
     const projXYZ = [];
 
     const a1 = [];

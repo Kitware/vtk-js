@@ -270,11 +270,9 @@ function vtkTriangleStrip(publicAPI, model) {
    * @param {Vector3} p1 Start point of the line
    * @param {Vector3} p2 End point of the line
    * @param {number} tol Tolerance for intersection
-   * @param {Vector3} x Intersection point
-   * @param {Vector3} pcoords Parametric coordinates of the intersection
-   * @returns {Boolean} True if the line intersects the triangle strip
+   * @returns {object} Intersection result
    */
-  publicAPI.intersectWithLine = (p1, p2, tol, x, pcoords) => {
+  publicAPI.intersectWithLine = (p1, p2, tol) => {
     const numTris = model.pointsIds.length - 2;
 
     const points = model.triangle.getPoints();
@@ -288,13 +286,20 @@ function vtkTriangleStrip(publicAPI, model) {
       const pt2 = [];
       model.points.getPoint(model.pointsIds[i + 2], pt2);
       points.setData(Float32Array.from([...pt0, ...pt1, ...pt2]), 3);
-      const ret = model.triangle.intersectWithLine(p1, p2, tol, x, pcoords);
+      const ret = model.triangle.intersectWithLine(p1, p2, tol);
       if (ret.intersect) {
+        ret.subId = i;
         return ret;
       }
     }
 
-    return false;
+    return {
+      intersect: 0,
+      t: Number.MAX_VALUE,
+      subId: -1,
+      x: [0, 0, 0],
+      pcoords: [0, 0, 0],
+    };
   };
 
   // Triangulate

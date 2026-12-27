@@ -441,20 +441,12 @@ function vtkCellPicker(publicAPI, model) {
 
         if (isPolyData) {
           if (vtkCellTypes.hasSubCells(minCellType)) {
-            cellPicked = cell.intersectWithLine(
-              t1,
-              t2,
-              p1,
-              p2,
-              tolerance,
-              x,
-              pCoords
-            );
+            cellPicked = cell.intersectWithLine(t1, t2, p1, p2, tolerance);
           } else {
-            cellPicked = cell.intersectWithLine(p1, p2, tolerance, x, pCoords);
+            cellPicked = cell.intersectWithLine(p1, p2, tolerance);
           }
         } else {
-          cellPicked = cell.intersectWithLine(q1, q2, tolerance, x, pCoords);
+          cellPicked = cell.intersectWithLine(q1, q2, tolerance);
           if (t1 !== 0.0 || t2 !== 1.0) {
             cellPicked.t = t1 * (1.0 - cellPicked.t) + t2 * cellPicked.t;
           }
@@ -466,6 +458,10 @@ function vtkCellPicker(publicAPI, model) {
           cellPicked.t >= t1 &&
           cellPicked.t <= t2
         ) {
+          for (let k = 0; k < 3; k++) {
+            pCoords[k] = cellPicked.pcoords[k];
+            x[k] = cellPicked.x[k];
+          }
           const pDist = cell.getParametricDistance(pCoords);
 
           if (pDist < pDistMin || (pDist === pDistMin && cellPicked.t < tMin)) {

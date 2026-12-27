@@ -21,10 +21,7 @@ it('Test vtkQuad intersectWithLine flat', () => {
   let p1 = [0, 2, 0];
   let p2 = [0, 2, 1];
   const tol = 0.01;
-  const x = [];
-  const pcoords = [];
-  let intersection;
-  intersection = quad.intersectWithLine(p1, p2, tol, x, pcoords);
+  let intersection = quad.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(
     QuadWithLineIntersectionState.NO_INTERSECTION
   );
@@ -32,29 +29,29 @@ it('Test vtkQuad intersectWithLine flat', () => {
   // Intersect on v1
   p1 = [0, 0, 0];
   p2 = [0, 0, 1];
-  intersection = quad.intersectWithLine(p1, p2, tol, x, pcoords);
+  intersection = quad.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(
     QuadWithLineIntersectionState.YES_INTERSECTION
   );
   expect(intersection.t).toBe(0);
-  expect(x).toEqual(p1);
-  expect(pcoords).toEqual([0, 0, 0]);
+  expect(intersection.x).toEqual(p1);
+  expect(intersection.pcoords).toEqual([0, 0, 0]);
 
   // Intersect on v3
   p1 = [1, 1, 1];
   p2 = [1, 1, 0];
-  intersection = quad.intersectWithLine(p1, p2, tol, x, pcoords);
+  intersection = quad.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(
     QuadWithLineIntersectionState.YES_INTERSECTION
   );
   expect(intersection.t).toBe(1);
-  expect(x).toEqual(p2);
-  expect(pcoords).toEqual([1, 1, 0]);
+  expect(intersection.x).toEqual(p2);
+  expect(intersection.pcoords).toEqual([1, 1, 0]);
 
   // No intersection if finite line
   p1 = [-2, 0, 0];
   p2 = [-1, 0, 0];
-  intersection = quad.intersectWithLine(p1, p2, tol, x, pcoords);
+  intersection = quad.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(
     QuadWithLineIntersectionState.NO_INTERSECTION
   );
@@ -62,7 +59,7 @@ it('Test vtkQuad intersectWithLine flat', () => {
   // Parallel to v2,v3
   p1 = [2, 0, 0];
   p2 = [2, 1, 0];
-  intersection = quad.intersectWithLine(p1, p2, tol, x, pcoords);
+  intersection = quad.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(
     QuadWithLineIntersectionState.NO_INTERSECTION
   );
@@ -70,7 +67,7 @@ it('Test vtkQuad intersectWithLine flat', () => {
   // Line coplanar to quad
   p1 = [0.5, -1, 0];
   p2 = [0.5, 1, 0];
-  intersection = quad.intersectWithLine(p1, p2, tol, x, pcoords);
+  intersection = quad.intersectWithLine(p1, p2, tol);
   expect(intersection.intersect).toBe(
     QuadWithLineIntersectionState.NO_INTERSECTION
   );

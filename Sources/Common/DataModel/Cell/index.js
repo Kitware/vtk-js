@@ -78,7 +78,7 @@ function vtkCell(publicAPI, model) {
   };
 
   publicAPI.getCellDimension = () => {}; // virtual
-  publicAPI.intersectWithLine = (p1, p2, tol, t, x, pcoords, subId) => {}; // virtual
+  publicAPI.intersectWithLine = (p1, p2, tol) => {}; // virtual
   publicAPI.evaluatePosition = (
     x,
     closestPoint,
