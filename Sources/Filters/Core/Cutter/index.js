@@ -127,8 +127,9 @@ function vtkCutter(publicAPI, model) {
       let firstPointIdx = null;
       for (let i = 0; i < it.cellSize; i++) {
         cellPointsScalars[i] = model.cutScalars[it.cell[i]];
-        if (sideFirstPoint === null && cellPointsScalars[i] !== 0) {
-          sideFirstPoint = sign(cellPointsScalars[i]);
+        const side = sign(cellPointsScalars[i]);
+        if (sideFirstPoint === null && side !== 0) {
+          sideFirstPoint = side;
           firstPointIdx = i;
         }
       }
@@ -172,10 +173,10 @@ function vtkCutter(publicAPI, model) {
         let t = 0.0;
         let e1 = i;
         let e2 = idNext;
-        if (cellPointsScalars[e2] === 0) {
+        if (signPoint1 === 0) {
           e1 = idNext;
           e2 = i;
-        } else if (cellPointsScalars[e1] !== 0) {
+        } else if (signPoint0 !== 0) {
           let deltaScalar = cellPointsScalars[e2] - cellPointsScalars[e1];
           if (deltaScalar <= 0) {
             e1 = idNext;
