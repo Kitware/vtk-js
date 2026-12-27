@@ -220,14 +220,18 @@ const TYPE_PARSER = {
   TEXTURE_COORDINATES: {
     init(line, dataModel) {
       const [type, name, numberOfComponents, dataType] = line.split(' ');
-      const size =
-        dataModel[dataModel.activeFieldLocation] * Number(numberOfComponents);
+      const numOfComp = Number(numberOfComponents);
+      const size = dataModel[dataModel.activeFieldLocation] * numOfComp;
       const array = new DATATYPES[dataType](size);
       const dataArray = vtkDataArray.newInstance({ name, empty: true });
       dataModel.dataset[METHOD_MAPPING[dataModel.activeFieldLocation]]()[
         REGISTER_MAPPING[type]
       ](dataArray);
-      dataModel.arrayHandler = createArrayHandler(array, dataArray.setData, 3);
+      dataModel.arrayHandler = createArrayHandler(
+        array,
+        dataArray.setData,
+        numOfComp
+      );
       return true;
     },
     parse(line, dataModel) {
