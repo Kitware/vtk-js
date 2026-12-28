@@ -134,3 +134,64 @@ it('PLYReader: Parse PLY with texture coordinates', () => {
     'Should parse texture coordinates correctly'
   ).toEqual(new Float32Array([1, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1]));
 });
+
+function createTrianglesPLY(faceProperties, faces) {
+  return `ply
+format ascii 1.0
+element vertex 4
+property float x
+property float y
+property float z
+element face 2
+property list uchar int vertex_indices
+${faceProperties}end_header
+0 0 0
+1 0 0
+1 1 0
+0 1 0
+${faces.join('\n')}
+`;
+}
+
+const texcoordProperty = 'property list uchar float texcoord\n';
+
+it.each([true, false])(
+  'PLYReader: No texture coordinates without UVs (duplicatePointsForFaceTexture: %s)',
+  (duplicatePointsForFaceTexture) => {
+    const plyReader = vtkPLYReader.newInstance({
+      duplicatePointsForFaceTexture,
+    });
+
+    plyReader.parseAsText(createTrianglesPLY('', ['3 0 1 2', '3 0 2 3']));
+    let output = plyReader.getOutputData();
+    expect(output.getNumberOfPolys()).toBe(2);
+    expect(output.getPointData().getTCoords()).toBeNull();
+    expect(output.getPointData().getNumberOfArrays()).toBe(0);
+
+    // texcoord is declared, but its list is empty for every face
+    plyReader.parseAsText(
+      createTrianglesPLY(texcoordProperty, ['3 0 1 2 0', '3 0 2 3 0'])
+    );
+    output = plyReader.getOutputData();
+    expect(output.getNumberOfPolys()).toBe(2);
+    expect(output.getPointData().getTCoords()).toBeNull();
+  }
+);
+
+it.each([true, false])(
+  'PLYReader: Keep face texture coordinates when only some faces have them (duplicatePointsForFaceTexture: %s)',
+  (duplicatePointsForFaceTexture) => {
+    const plyReader = vtkPLYReader.newInstance({
+      duplicatePointsForFaceTexture,
+    });
+    plyReader.parseAsText(
+      createTrianglesPLY(texcoordProperty, [
+        '3 0 1 2 0',
+        '3 0 2 3 6 0 0 1 1 0 1',
+      ])
+    );
+    expect(
+      plyReader.getOutputData().getPointData().getTCoords().getData()
+    ).toEqual(new Float32Array([0, 0, -1, -1, 1, 1, 0, 1]));
+  }
+);
