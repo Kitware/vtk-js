@@ -914,14 +914,17 @@ function vtkOpenGLTexture(publicAPI, model) {
       }
       const webGLInfo = model._openGLRenderWindow.getGLInformations();
       if (
-        webGLInfo.RENDERER.value.match(/WebKit/gi) &&
+        webGLInfo.RENDERER?.value?.match(/WebKit/gi) &&
         navigator.platform.match(/Mac/gi) &&
         getNorm16Ext() &&
         (dataType === VtkDataTypes.UNSIGNED_SHORT ||
-          dataType === VtkDataTypes.SHORT)
+          dataType === VtkDataTypes.SHORT) &&
+        !/ANGLE/i.test(webGLInfo.UNMASKED_RENDERER?.value || '')
       ) {
-        // Cannot use texStorage with EXT_texture_norm16 textures on Mac M1 GPU.
-        // No errors reported but the texture is unusable.
+        // Cannot use texStorage with EXT_texture_norm16 textures on macOS Safari
+        // (Mac M1 GPU). No errors reported but the texture is unusable.
+        // Check UNMASKED_RENDERER last so its lazy getter is not triggered on
+        // Firefox or other platforms.
         return false;
       }
       return true;
