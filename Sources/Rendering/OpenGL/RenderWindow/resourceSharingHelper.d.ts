@@ -35,7 +35,8 @@ export function getImageDataHash(
  * register it in the render window with the current hash.
  *
  * Pending updated extents of the property are consumed: they patch the shared
- * texture when one exists, otherwise the whole image is uploaded.
+ * texture when one exists for the data type of the scalars, otherwise the whole
+ * image is uploaded.
  *
  * @param options.openGLRenderWindow The render window that owns the shared texture
  * @param options.imageData The image data that contains the scalars

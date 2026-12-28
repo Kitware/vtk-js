@@ -22,6 +22,10 @@ export function getImageDataHash(image, scalars) {
   return `${scalars.getMTime()}`;
 }
 
+// Data type of the scalars that each texture holds. A texture registered by
+// other code has none until updateScalarTexture first returns it.
+const scalarTypes = new WeakMap();
+
 function createScalarTexture(openGLRenderWindow, uploadOptions) {
   const texture = vtkOpenGLTexture.newInstance();
   texture.setOpenGLRenderWindow(openGLRenderWindow);
@@ -54,7 +58,11 @@ export function updateScalarTexture({
   const upload = { width, height, depth, dataArray: scalars };
 
   const hasTexture = !!cached?.oglObject?.getHandle();
-  const patch = hasTexture && updatedExtents.length > 0;
+  // Storage for another data type may not take these values
+  const dataType = scalars.getDataType();
+  const fitsDataType =
+    (scalarTypes.get(cached?.oglObject) ?? dataType) === dataType;
+  const patch = hasTexture && fitsDataType && updatedExtents.length > 0;
   const texture =
     patch || (hasTexture && cached.hash === hash)
       ? cached.oglObject
@@ -69,6 +77,7 @@ export function updateScalarTexture({
       updatedExtents,
     });
   }
+  scalarTypes.set(texture, dataType);
   // A patched texture also matches the current scalars for every user.
   openGLRenderWindow.setGraphicsResourceForObject(scalars, texture, hash);
   return texture;

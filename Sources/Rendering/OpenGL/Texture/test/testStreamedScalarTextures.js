@@ -10,11 +10,13 @@ import vtkColorTransferFunction from 'vtk.js/Sources/Rendering/Core/ColorTransfe
 import vtkImageResliceMapper from 'vtk.js/Sources/Rendering/Core/ImageResliceMapper';
 import vtkImageSlice from 'vtk.js/Sources/Rendering/Core/ImageSlice';
 import vtkOpenGLRenderWindow from 'vtk.js/Sources/Rendering/OpenGL/RenderWindow';
+import vtkOpenGLTexture from 'vtk.js/Sources/Rendering/OpenGL/Texture';
 import vtkRenderer from 'vtk.js/Sources/Rendering/Core/Renderer';
 import vtkRenderWindow from 'vtk.js/Sources/Rendering/Core/RenderWindow';
 import vtkRenderWindowInteractor from 'vtk.js/Sources/Rendering/Core/RenderWindowInteractor';
 import vtkVolume from 'vtk.js/Sources/Rendering/Core/Volume';
 import vtkVolumeMapper from 'vtk.js/Sources/Rendering/Core/VolumeMapper';
+import { getImageDataHash } from 'vtk.js/Sources/Rendering/OpenGL/RenderWindow/resourceSharingHelper';
 
 const size = 16;
 const sliceExtent = (z) => [0, size - 1, 0, size - 1, z, z];
@@ -184,6 +186,56 @@ describe.each([
       uploads: [wholeExtent],
     });
   });
+
+  // ImageCPRMapper and applications register textures that they made themselves.
+  it.skipIf(__VTK_TEST_NO_WEBGL__).each(['the mapper', 'another user'])(
+    'uploads all scalars when their data type changes with updated extents of a texture made by %s',
+    async (maker) => {
+      const gc = testUtils.createGarbageCollector();
+      onTestFinished(() => gc.releaseResources());
+      const scene = createTrackedRenderView(gc);
+      const { renderer } = scene;
+      const image = gc.registerResource(vtkImageData.newInstance());
+      image.setDimensions(size, size, size);
+      const scalars = gc.registerResource(
+        vtkDataArray.newInstance({ values: new Uint8Array(size ** 3) })
+      );
+      image.getPointData().setScalars(scalars);
+      const { actor } = createActor(gc, image, 1);
+      renderer.addViewProp(actor);
+      renderer.resetCamera();
+      if (maker === 'another user') {
+        const texture = vtkOpenGLTexture.newInstance();
+        texture.setOpenGLRenderWindow(scene.view);
+        texture.create3DFilterableFromDataArray({
+          width: size,
+          height: size,
+          depth: size,
+          dataArray: scalars,
+        });
+        scene.view.setGraphicsResourceForObject(
+          scalars,
+          texture,
+          getImageDataHash(image, scalars)
+        );
+      }
+      const render = trackRenders();
+      const empty = await render(scene);
+
+      scalars.setData(
+        Float32Array.from({ length: size ** 3 }, (_, i) => (i % size) / size)
+      );
+      actor.getProperty().setUpdatedExtents([wholeExtent]);
+      image.modified();
+      const changed = await render(scene);
+      expect(changed.uploads).toEqual([wholeExtent]);
+      expect(changed.image).not.toBe(empty.image);
+
+      scalars.modified();
+      image.modified();
+      expect(await render(scene)).toEqual(changed);
+    }
+  );
 });
 
 // Every view is a child of one root window that owns the context and the
