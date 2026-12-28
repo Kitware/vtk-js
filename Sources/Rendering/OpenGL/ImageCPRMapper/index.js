@@ -17,6 +17,7 @@ import vtkViewNode from 'vtk.js/Sources/Rendering/SceneGraph/ViewNode';
 import {
   getTransferFunctionsHash,
   getImageDataHash,
+  trackScalarTexture,
 } from 'vtk.js/Sources/Rendering/OpenGL/RenderWindow/resourceSharingHelper';
 
 import vtkPolyDataVS from 'vtk.js/Sources/Rendering/OpenGL/glsl/vtkPolyDataVS.glsl';
@@ -253,6 +254,7 @@ function vtkOpenGLImageCPRMapper(publicAPI, model) {
         dataArray: scalars,
         preferSizeOverAccuracy: model.renderable.getPreferSizeOverAccuracy(),
       });
+      trackScalarTexture(model.volumeTexture, scalars);
       model._openGLRenderWindow.setGraphicsResourceForObject(
         scalars,
         model.volumeTexture,

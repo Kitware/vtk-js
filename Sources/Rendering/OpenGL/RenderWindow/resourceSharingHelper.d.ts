@@ -31,11 +31,25 @@ export function getImageDataHash(
 ): string;
 
 /**
+ * Record that vtk.js uploaded the scalars to a texture. `updateScalarTexture()`
+ * can replace such a texture by one of another precision. It does that itself
+ * for the textures it creates.
+ *
+ * @param texture The texture that holds the scalars
+ * @param scalars The scalars in their current data type
+ */
+export function trackScalarTexture(
+  texture: vtkOpenGLTexture,
+  scalars: vtkDataArray
+): void;
+
+/**
  * Whether a mapper can draw a texture that it got from `updateScalarTexture()`
  * again, as long as the scalars of the image have not changed since.
  *
  * It cannot after a release of the graphics resources, or once the scalars have
- * another texture that suits every mapper.
+ * another texture that suits every mapper, for example one that an application
+ * registered for them.
  *
  * @param openGLRenderWindow The render window that owns the shared texture
  * @param imageData The image data that contains the scalars
@@ -59,7 +73,9 @@ export function canReuseScalarTexture(
  *
  * Callers sharing the scalars get the most accurate storage any of them needs.
  * A half float texture is uploaded again at exact storage when a caller does
- * not prefer size over accuracy and half float would lose precision.
+ * not prefer size over accuracy and half float would lose precision. A texture
+ * that an application registered for the scalars itself, with the hash of
+ * `getImageDataHash()`, is never replaced for its precision.
  *
  * A device may not filter exact storage. The texture of the scalars is then half
  * float where half float does not clamp them. Callers that sample nearest and do
@@ -85,6 +101,7 @@ export function updateScalarTexture(options: {
 declare const defaultExport: {
   getTransferFunctionsHash: typeof getTransferFunctionsHash;
   getImageDataHash: typeof getImageDataHash;
+  trackScalarTexture: typeof trackScalarTexture;
   canReuseScalarTexture: typeof canReuseScalarTexture;
   updateScalarTexture: typeof updateScalarTexture;
 };

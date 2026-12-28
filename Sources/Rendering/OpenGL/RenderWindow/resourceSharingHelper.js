@@ -29,9 +29,16 @@ export function getImageDataHash(image, scalars) {
   return `${scalars.getMTime()}`;
 }
 
-// Data type of the scalars that each texture holds. A texture registered by
-// other code has none until updateScalarTexture first returns it.
+// Data type of the scalars that each texture holds. A texture that an
+// application registered has none until updateScalarTexture first returns it.
 const scalarTypes = new WeakMap();
+// Textures that vtk.js uploaded. Those of applications are drawn as they are.
+const ownTextures = new WeakSet();
+
+export function trackScalarTexture(texture, scalars) {
+  ownTextures.add(texture);
+  scalarTypes.set(texture, scalars.getDataType());
+}
 
 function createScalarTexture(openGLRenderWindow, filter, uploadOptions) {
   const texture = vtkOpenGLTexture.newInstance();
@@ -48,7 +55,7 @@ function createScalarTexture(openGLRenderWindow, filter, uploadOptions) {
   texture.setMagnificationFilter(filter);
   texture.resetFormatAndType();
   texture.create3DFilterableFromDataArray(uploadOptions);
-  scalarTypes.set(texture, uploadOptions.dataArray.getDataType());
+  trackScalarTexture(texture, uploadOptions.dataArray);
   return texture;
 }
 
@@ -86,11 +93,12 @@ function getExactCoreObject(scalars) {
 }
 
 // Whether every mapper draws the texture of the scalars, so that none needs a
-// second one, because it is not half float
+// second one: storage that is not half float suits them all, and a texture that
+// an application registered is drawn as it is
 const suitsEveryMapper = (resource, hash) =>
   !!resource?.oglObject?.getHandle() &&
   resource.hash === hash &&
-  !resource.oglObject.useHalfFloat();
+  (!ownTextures.has(resource.oglObject) || !resource.oglObject.useHalfFloat());
 
 export function canReuseScalarTexture(openGLRenderWindow, imageData, texture) {
   const scalars = imageData.getPointData().getScalars();
@@ -139,6 +147,7 @@ export function updateScalarTexture({
   // needs it, and exact storage stays exact for callers that accept less.
   const isTooCoarse = (resource) =>
     resource.coreObject === scalars &&
+    ownTextures.has(resource.oglObject) &&
     resource.oglObject.useHalfFloat() &&
     !preferSizeOverAccuracy &&
     !isExactInHalfFloat(scalars) &&
@@ -208,8 +217,6 @@ export function updateScalarTexture({
       }
     );
     openGLRenderWindow.setGraphicsResourceForObject(coreObject, texture, hash);
-  } else {
-    scalarTypes.set(previous.oglObject, dataType);
   }
   return openGLRenderWindow.getGraphicsResourceForObject(coreObject);
 }
@@ -217,6 +224,7 @@ export function updateScalarTexture({
 export default {
   getTransferFunctionsHash,
   getImageDataHash,
+  trackScalarTexture,
   canReuseScalarTexture,
   updateScalarTexture,
 };

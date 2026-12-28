@@ -17,6 +17,7 @@ import vtkVolume from 'vtk.js/Sources/Rendering/Core/Volume';
 import vtkVolumeMapper from 'vtk.js/Sources/Rendering/Core/VolumeMapper';
 import vtkVolumeProperty from 'vtk.js/Sources/Rendering/Core/VolumeProperty';
 import { Filter } from 'vtk.js/Sources/Rendering/OpenGL/Texture/Constants';
+import { getImageDataHash } from 'vtk.js/Sources/Rendering/OpenGL/RenderWindow/resourceSharingHelper';
 
 const { VtkDataTypes } = vtkDataArray;
 
@@ -30,6 +31,12 @@ const BLACK = [0, 0, 0];
 const wholeExtent = [0, sideLen - 1, 0, sideLen - 1, 0, sideLen - 1];
 // Neither float32 nor norm16 can be filtered, as on many phones
 const NO_FILTERING = ['EXT_texture_norm16', 'OES_texture_float_linear'];
+const deviceFiltersFloats =
+  !__VTK_TEST_NO_WEBGL__ &&
+  !!document
+    .createElement('canvas')
+    .getContext('webgl2')
+    ?.getExtension('OES_texture_float_linear');
 
 let gc = null;
 
@@ -155,6 +162,18 @@ function createHalfFloatTexture(view, scalars) {
   return texture;
 }
 
+// Registers a half float texture that holds other scalars than the image
+function registerTexture(view, imageData, streamedScalars) {
+  const texture = createHalfFloatTexture(view, streamedScalars);
+  expect(texture.useHalfFloat()).toBe(true);
+  const scalars = imageData.getPointData().getScalars();
+  view.setGraphicsResourceForObject(
+    scalars,
+    texture,
+    getImageDataHash(imageData, scalars)
+  );
+}
+
 function createScene(hiddenExtensions) {
   gc = testUtils.createGarbageCollector();
   const { renderer, renderWindow, view } = createTrackedRenderView(gc);
@@ -196,7 +215,8 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     expect(renderCenter()).toEqual(WHITE);
 
     // New scalars are uploaded once, at the exact storage the slice needs,
-    // although the volume asks for them first
+    // although the volume asks for them first. A device that cannot filter that
+    // storage keeps the volume's half float texture too.
     const allocations = ['texStorage3D', 'texImage3D'].map((method) =>
       vi.spyOn(WebGL2RenderingContext.prototype, method)
     );
@@ -204,7 +224,7 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     expect(renderCenter()).toEqual(WHITE);
     expect(
       allocations.reduce((count, spy) => count + spy.mock.calls.length, 0)
-    ).toBe(1);
+    ).toBe(deviceFiltersFloats ? 1 : 2);
   }
 );
 
@@ -351,14 +371,24 @@ const bytesPerVoxel = (scalars, texture) => {
 };
 
 // Bytes per voxel of the textures that a linear and a nearest slice draw
-it.skipIf(__VTK_TEST_NO_WEBGL__).each([
-  ['integers that half float rounds', Int16Array, 4097, NO_FILTERING, [2, 4]],
-  ['floats', Float32Array, 0.1, NO_FILTERING, [2, 4]],
-  ['integers that half float stores', Int16Array, 2048, NO_FILTERING, [2]],
-  ['bytes', Uint8Array, 255, NO_FILTERING, [1]],
-  ['values beyond the half float range', Float32Array, 1e5, NO_FILTERING, [4]],
-  ['floats that the device can filter', Float32Array, 0.1, [], [4]],
-])(
+it
+  .skipIf(__VTK_TEST_NO_WEBGL__)
+  .each([
+    ['integers that half float rounds', Int16Array, 4097, NO_FILTERING, [2, 4]],
+    ['floats', Float32Array, 0.1, NO_FILTERING, [2, 4]],
+    ['integers that half float stores', Int16Array, 2048, NO_FILTERING, [2]],
+    ['bytes', Uint8Array, 255, NO_FILTERING, [1]],
+    [
+      'values beyond the half float range',
+      Float32Array,
+      1e5,
+      NO_FILTERING,
+      [4],
+    ],
+    ...(deviceFiltersFloats
+      ? [['floats that the device can filter', Float32Array, 0.1, [], [4]]]
+      : []),
+  ])(
   'keeps one texture of %s unless the device needs two',
   (_, ArrayType, value, hiddenExtensions, expected) => {
     [
@@ -542,6 +572,55 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
   }
 );
 
+it.skipIf(__VTK_TEST_NO_WEBGL__).each([
+  [true, ['EXT_texture_norm16']],
+  [false, ['EXT_texture_norm16']],
+  [false, NO_FILTERING],
+])(
+  'draws and patches a texture that an application registers for its scalars, preferring size: %s, without %s',
+  (prefersSize, hiddenExtensions) => {
+    const { renderer, view, renderCenter } = createScene(hiddenExtensions);
+    const imageData = createImageData(exactValue);
+    const scalars = imageData.getPointData().getScalars();
+    // The application streams into its texture and leaves the scalars behind
+    const streamed = createImageData(exactValue + 4);
+    registerTexture(view, imageData, streamed.getPointData().getScalars());
+    const slice = createSlice(imageData);
+    slice.getMapper().setPreferSizeOverAccuracy(prefersSize);
+    renderer.addActor(slice);
+    renderer.resetCamera();
+    expect(renderCenter()).toEqual(WHITE);
+
+    // The extents hold a corner, and the pixel is in the center
+    scalars.dataChange();
+    slice.getProperty().setUpdatedExtents([[0, 0, 0, 0, 0, 0]]);
+    expect(renderCenter()).toEqual(WHITE);
+    slice.getProperty().setUpdatedExtents([wholeExtent]);
+    expect(renderCenter()).toEqual(BLACK);
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__).each([
+  ['slice', createSlice],
+  ['curved slice', createCurvedSlice],
+  ['volume', createOpaqueVolume],
+])(
+  'draws a texture that an application registers after the first frame of a %s',
+  (_, createProp) => {
+    const { renderer, view, renderCenter } = createScene(NO_FILTERING);
+    const imageData = createImageData(exactValue);
+    renderer.addViewProp(createProp(imageData));
+    renderer.resetCamera();
+    expect(renderCenter()).toEqual(BLACK);
+
+    // Half float stores this value exactly
+    const streamed = createImageData(exactValue + 4);
+    registerTexture(view, imageData, streamed.getPointData().getScalars());
+    expect(renderCenter()).toEqual(WHITE);
+    expect(renderCenter()).toEqual(WHITE);
+  }
+);
+
 it.skipIf(__VTK_TEST_NO_WEBGL__).each([[[]], [NO_FILTERING]])(
   'keeps drawing a texture that an application gives to a slice, without %s',
   (hiddenExtensions) => {
@@ -570,6 +649,24 @@ it.skipIf(__VTK_TEST_NO_WEBGL__).each([[[]], [NO_FILTERING]])(
       expect(nodes[0].getScalarTextures()).toEqual(given);
     });
     texture.releaseGraphicsResources();
+  }
+);
+
+it
+  .skipIf(__VTK_TEST_NO_WEBGL__)
+  .each([[['EXT_texture_norm16']], [NO_FILTERING]])(
+  'keeps full precision for a slice sharing scalars with a curved slice preferring size, without %s',
+  (hiddenExtensions) => {
+    const { renderer, renderWindow, renderCenter } =
+      createScene(hiddenExtensions);
+    const imageData = createImageData(roundedValue);
+    const curvedSlice = createCurvedSlice(imageData);
+    curvedSlice.getMapper().setPreferSizeOverAccuracy(true);
+    renderer.addActor(curvedSlice);
+    renderer.resetCamera();
+    addLayer(renderWindow, 1, createSlice(imageData));
+    expect(renderCenter()).toEqual(WHITE);
+    expect(renderCenter()).toEqual(WHITE);
   }
 );
 
