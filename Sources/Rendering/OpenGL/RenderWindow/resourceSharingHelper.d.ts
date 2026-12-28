@@ -38,10 +38,15 @@ export function getImageDataHash(
  * texture when one exists for the data type of the scalars, otherwise the whole
  * image is uploaded.
  *
+ * Callers sharing the scalars get the most accurate storage any of them needs.
+ * A half float texture is uploaded again as a whole when the scalars leave
+ * [-2048, 2048], or the half float range for a caller that prefers size over
+ * accuracy. A texture that an application registered is drawn as it is.
+ *
  * @param options.openGLRenderWindow The render window that owns the shared texture
  * @param options.imageData The image data that contains the scalars
  * @param options.property The property holding pending updated extents
- * @param options.preferSizeOverAccuracy Passed to a full texture upload
+ * @param options.preferSizeOverAccuracy Whether this caller accepts half float storage that loses precision
  */
 export function updateScalarTexture(options: {
   openGLRenderWindow: vtkOpenGLRenderWindow;

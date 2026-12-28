@@ -25,6 +25,20 @@ export function getImageDataHash(image, scalars) {
 // Data type of the scalars that each texture holds. A texture registered by
 // other code has none until updateScalarTexture first returns it.
 const scalarTypes = new WeakMap();
+// Textures made here. Those of applications are drawn as they are.
+const ownTextures = new WeakSet();
+
+// Half float stores integers up to 2048 exactly. A caller that prefers size
+// takes any value it does not clamp by more than its spacing: 65535 becomes
+// 65504, where the spacing is 32.
+function outgrowsHalfFloat(scalars, preferSizeOverAccuracy) {
+  const limit = preferSizeOverAccuracy ? 65535 : 2048;
+  // The last range of several components is that of their magnitude.
+  return scalars
+    .getRanges()
+    .slice(0, scalars.getNumberOfComponents())
+    .some(({ min, max }) => min < -limit || max > limit);
+}
 
 function createScalarTexture(openGLRenderWindow, uploadOptions) {
   const texture = vtkOpenGLTexture.newInstance();
@@ -38,6 +52,7 @@ function createScalarTexture(openGLRenderWindow, uploadOptions) {
   );
   texture.resetFormatAndType();
   texture.create3DFilterableFromDataArray(uploadOptions);
+  ownTextures.add(texture);
   return texture;
 }
 
@@ -62,13 +77,23 @@ export function updateScalarTexture({
   const dataType = scalars.getDataType();
   const fitsDataType =
     (scalarTypes.get(cached?.oglObject) ?? dataType) === dataType;
-  const patch = hasTexture && fitsDataType && updatedExtents.length > 0;
+  // Mappers sharing the scalars get the most accurate storage any of them
+  // needs, whichever of them draws first. A patch cannot change the storage.
+  const isHalfFloat = hasTexture && cached.oglObject.useHalfFloat();
+  const isTooCoarse =
+    isHalfFloat &&
+    ownTextures.has(cached.oglObject) &&
+    outgrowsHalfFloat(scalars, preferSizeOverAccuracy);
+  const isReusable = hasTexture && !isTooCoarse;
+  const patch = isReusable && fitsDataType && updatedExtents.length > 0;
   const texture =
-    patch || (hasTexture && cached.hash === hash)
+    patch || (isReusable && cached.hash === hash)
       ? cached.oglObject
       : createScalarTexture(openGLRenderWindow, {
           ...upload,
-          preferSizeOverAccuracy,
+          preferSizeOverAccuracy:
+            preferSizeOverAccuracy &&
+            (isHalfFloat || !hasTexture || !fitsDataType),
         });
   if (patch) {
     texture.create3DFilterableFromDataArray({

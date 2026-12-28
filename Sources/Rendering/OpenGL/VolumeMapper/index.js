@@ -117,7 +117,13 @@ function vtkOpenGLVolumeMapper(publicAPI, model) {
       decreaseGraphicsResourceCount(model._openGLRenderWindow, scalars)
     );
     model._scalarTexturesCore = scalarsInUse;
-    model.scalarTextures.splice(scalarsInUse.length);
+    // An input that shares scalars with an earlier one may have replaced the
+    // texture that the earlier one got
+    model.scalarTextures = scalarsInUse.map(
+      (scalars) =>
+        model._openGLRenderWindow.getGraphicsResourceForObject(scalars)
+          .oglObject
+    );
   }
 
   function unregisterGraphicsResources(renderWindow) {
