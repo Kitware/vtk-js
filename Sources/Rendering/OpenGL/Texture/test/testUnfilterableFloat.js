@@ -313,18 +313,80 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
   }
 );
 
+function createReslice(left, right, options) {
+  const mapper = gc.registerResource(vtkImageResliceMapper.newInstance());
+  mapper.setInputData(createImageData(Float32Array, left, right, 2));
+  mapper.setSlicePlane(
+    vtkPlane.newInstance({ origin: [0.5, 0.5, 0.5], normal: [0, 0, 1] })
+  );
+  return createImageSlice(mapper, options);
+}
+
 it.skipIf(__VTK_TEST_NO_WEBGL__)(
   'filters a Float32 reslice when 32-bit float cannot be filtered',
   () => {
     const { renderer, renderRow } = createScene();
-    const mapper = gc.registerResource(vtkImageResliceMapper.newInstance());
-    mapper.setInputData(createImageData(Float32Array, LOW, HIGH, 2));
-    mapper.setSlicePlane(
-      vtkPlane.newInstance({ origin: [0.5, 0.5, 0.5], normal: [0, 0, 1] })
-    );
     renderer.addActor(
-      createImageSlice(mapper, { window: HIGH - LOW, level: (LOW + HIGH) / 2 })
+      createReslice(LOW, HIGH, {
+        window: HIGH - LOW,
+        level: (LOW + HIGH) / 2,
+      })
     );
+    expectSmooth(renderRow());
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps exact values for a nearest Float32 reslice',
+  () => {
+    const { renderer, renderRow } = createScene();
+    renderer.addActor(
+      createReslice(4096, 4097, { nearest: true, window: 1, level: 4096.5 })
+    );
+    const row = renderRow();
+    expect(row[0]).toBe(0);
+    expect(row[row.length - 1]).toBe(255);
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'keeps exact values for a nearest Float32 volume',
+  () => {
+    const { renderer, renderRow } = createScene();
+    addVolume(renderer, createImageData(Float32Array, 4096, 4097, 2), {
+      black: 4096,
+      white: 4097,
+    }).setInterpolationTypeToNearest();
+    const row = renderRow();
+    expect(row[0]).toBeLessThan(16);
+    expect(row[row.length - 1]).toBeGreaterThan(239);
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'follows the interpolation type of a Float32 reslice',
+  () => {
+    const { renderer, renderRow } = createScene();
+    // Half float stores 20001 as 20000
+    const right = HIGH + 1;
+    const slice = createReslice(LOW, right, {
+      window: right - LOW,
+      level: (LOW + right) / 2,
+    });
+    const property = slice.getProperty();
+    renderer.addActor(slice);
+    expectSmooth(renderRow());
+
+    property.setInterpolationTypeToNearest();
+    property.setColorWindow(1);
+    property.setColorLevel(HIGH + 0.5);
+    const row = renderRow();
+    expect(row[0]).toBe(0);
+    expect(row[row.length - 1]).toBe(255);
+
+    property.setInterpolationTypeToLinear();
+    property.setColorWindow(right - LOW);
+    property.setColorLevel((LOW + right) / 2);
     expectSmooth(renderRow());
   }
 );

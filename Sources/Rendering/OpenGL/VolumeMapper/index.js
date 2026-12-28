@@ -27,6 +27,7 @@ import { BlendMode } from 'vtk.js/Sources/Rendering/Core/VolumeMapper/Constants'
 import {
   getTransferFunctionsHash,
   updateScalarTexture,
+  canReuseScalarTexture,
 } from 'vtk.js/Sources/Rendering/OpenGL/RenderWindow/resourceSharingHelper';
 
 import vtkVolumeVS from 'vtk.js/Sources/Rendering/OpenGL/glsl/vtkVolumeVS.glsl';
@@ -109,19 +110,19 @@ function vtkOpenGLVolumeMapper(publicAPI, model) {
   }
 
   // Register current inputs first so reordered inputs retain their textures.
-  function holdScalarTextures(scalarsInUse) {
-    scalarsInUse.forEach((scalars) =>
-      increaseGraphicsResourceCount(model._openGLRenderWindow, scalars)
+  function holdScalarTextures(coreObjects) {
+    coreObjects.forEach((coreObject) =>
+      increaseGraphicsResourceCount(model._openGLRenderWindow, coreObject)
     );
-    model._scalarTexturesCore.forEach((scalars) =>
-      decreaseGraphicsResourceCount(model._openGLRenderWindow, scalars)
+    model._scalarTexturesCore.forEach((coreObject) =>
+      decreaseGraphicsResourceCount(model._openGLRenderWindow, coreObject)
     );
-    model._scalarTexturesCore = scalarsInUse;
+    model._scalarTexturesCore = coreObjects;
     // Inputs that share scalars share the texture the last of them needed, which
     // may have replaced the one an earlier input got
-    model.scalarTextures = scalarsInUse.map(
-      (scalars) =>
-        model._openGLRenderWindow.getGraphicsResourceForObject(scalars)
+    model.scalarTextures = coreObjects.map(
+      (coreObject) =>
+        model._openGLRenderWindow.getGraphicsResourceForObject(coreObject)
           .oglObject
     );
   }
@@ -1585,7 +1586,13 @@ function vtkOpenGLVolumeMapper(publicAPI, model) {
       ({ imageData }) => model.VBOBuildTime.getMTime() < imageData.getMTime()
     ) ||
     model.scalarTextures.length !== model.currentValidInputs.length ||
-    !model.scalarTextures.every((texture) => !!texture?.getHandle()) ||
+    !model.currentValidInputs.every(({ imageData }, component) =>
+      canReuseScalarTexture(
+        model._openGLRenderWindow,
+        imageData,
+        model.scalarTextures[component]
+      )
+    ) ||
     !model.colorTexture?.getHandle() ||
     !model.opacityTexture?.getHandle() ||
     !model.labelOutlineThicknessTexture?.getHandle() ||
@@ -1773,19 +1780,30 @@ function vtkOpenGLVolumeMapper(publicAPI, model) {
     );
     model._colorTextureCore = firstColorTransferFunc;
 
-    model.currentValidInputs.forEach(({ imageData, inputIndex }, component) => {
-      const volumeProperty = volumeProperties[inputIndex];
-      model.scalarTextures[component] = updateScalarTexture({
-        openGLRenderWindow: model._openGLRenderWindow,
-        imageData,
-        property: volumeProperty,
-        preferSizeOverAccuracy: volumeProperty.getPreferSizeOverAccuracy(),
-      });
-    });
+    // The shader takes these flags from the first property. With several inputs,
+    // each input is one component.
+    const isForcedNearest = Array.from(
+      { length: numberOfComponents },
+      (_, component) =>
+        firstVolumeProperty.getForceNearestInterpolation(component)
+    );
+    const hasSeveralInputs = model.currentValidInputs.length > 1;
     holdScalarTextures(
-      model.currentValidInputs.map(({ imageData }) =>
-        imageData.getPointData().getScalars()
-      )
+      model.currentValidInputs.map(({ imageData, inputIndex }, component) => {
+        const volumeProperty = volumeProperties[inputIndex];
+        return updateScalarTexture({
+          openGLRenderWindow: model._openGLRenderWindow,
+          imageData,
+          property: volumeProperty,
+          preferSizeOverAccuracy: volumeProperty.getPreferSizeOverAccuracy(),
+          samplesNearest:
+            volumeProperty.getInterpolationType() ===
+              InterpolationType.NEAREST ||
+            (hasSeveralInputs
+              ? isForcedNearest[component]
+              : isForcedNearest.every(Boolean)),
+        }).coreObject;
+      })
     );
 
     // rebuild label outline thickness texture?

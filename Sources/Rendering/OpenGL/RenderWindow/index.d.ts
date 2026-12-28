@@ -2,10 +2,7 @@ import { Nullable, Size, Vector2, Vector3 } from '../../../types';
 import { vtkAlgorithm, vtkSubscription } from '../../../interfaces';
 import { VtkDataTypes } from '../../../Common/Core/DataArray/Constants';
 import vtkBufferObject from '../../OpenGL/BufferObject';
-import vtkCellArray from '../../../Common/Core/CellArray';
-import vtkDataArray from '../../../Common/Core/DataArray';
 import vtkOpenGLTexture from '../../OpenGL/Texture';
-import vtkPoints from '../../../Common/Core/Points';
 import vtkRenderer from '../../Core/Renderer';
 import vtkRenderPass from '../../SceneGraph/RenderPass';
 import vtkTexture from '../../Core/Texture';
@@ -512,13 +509,14 @@ export interface vtkOpenGLRenderWindow extends vtkViewNode {
    * A different resource replaces and releases the cached one. Passing the
    * cached resource again only updates its hash.
    *
-   * @param {Object} vtkObj VTK data object / array with resources on the GPU
+   * @param {Object} vtkObj VTK data object / array with resources on the GPU,
+   * or any other object that stands for them
    * @param {Object} gObj Container object that maintains a handle to the graphics resource on the GPU
    * @param {String} hash String hash that can be used by mappers to decide whether to discard or re-allocate
    * the cached resource.
    */
   setGraphicsResourceForObject(
-    vtkObj: vtkCellArray | vtkDataArray | vtkPoints,
+    vtkObj: object,
     gObj: Nullable<vtkOpenGLTexture | vtkBufferObject>,
     hash: Nullable<string>
   ): void;
@@ -532,9 +530,7 @@ export interface vtkOpenGLRenderWindow extends vtkViewNode {
    * the cached resource.
    * @return {Object} Dictionary with the graphics resource and string hash
    */
-  getGraphicsResourceForObject<
-    T extends vtkCellArray | vtkDataArray | vtkPoints,
-  >(
+  getGraphicsResourceForObject<T extends object>(
     vtkObj: T
   ):
     | {
@@ -543,6 +539,24 @@ export interface vtkOpenGLRenderWindow extends vtkViewNode {
         hash: Nullable<string>;
       }
     | undefined;
+
+  /**
+   * Register a user of the graphics resources of a vtk object. They are
+   * released when their last user unregisters.
+   *
+   * @param {Object} coreObject The object whose resources are used
+   * @param {Object} newUser The user, for example a mapper
+   */
+  registerGraphicsResourceUser(coreObject: object, newUser: object): void;
+
+  /**
+   * Unregister a user of the graphics resources of a vtk object, and release
+   * them if it was the last one.
+   *
+   * @param {Object} coreObject The object whose resources were used
+   * @param {Object} oldUser The user that was registered
+   */
+  unregisterGraphicsResourceUser(coreObject: object, oldUser: object): void;
 
   /**
    * Get approximate graphics memory usage, in bytes, for the context. This is a simple computation

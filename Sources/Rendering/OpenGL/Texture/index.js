@@ -10,6 +10,7 @@ import vtkTexture from 'vtk.js/Sources/Rendering/Core/Texture';
 import { registerOverride } from 'vtk.js/Sources/Rendering/OpenGL/ViewNodeFactory';
 
 import isExactInHalfFloat from './isExactInHalfFloat';
+import overflowsHalfFloat from './overflowsHalfFloat';
 import supportsNorm16Linear from './supportsNorm16Linear';
 
 const { Wrap, Filter } = Constants;
@@ -1501,13 +1502,7 @@ function vtkOpenGLTexture(publicAPI, model) {
     }
 
     const scaleOffsets = computeScaleOffsets(minArray, maxArray, numComps);
-    // Uint16 beyond 65504 clamps by less than the half float spacing there
-    // (32), so it counts as in range
-    model._overflowsHalfFloat =
-      dataType !== VtkDataTypes.UNSIGNED_SHORT &&
-      [...minArray, ...maxArray].some(
-        (value) => Math.abs(value) > MAX_FINITE_HALF_FLOAT
-      );
+    model._overflowsHalfFloat = overflowsHalfFloat(dataArray);
 
     if (!keepDataType) {
       setCanUseHalfFloat(dataArray, preferSizeOverAccuracy);

@@ -1,7 +1,9 @@
 import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
+import { InterpolationType } from 'vtk.js/Sources/Rendering/Core/ImageProperty/Constants';
 import vtkOpenGLTexture from 'vtk.js/Sources/Rendering/OpenGL/Texture';
 import { Filter } from 'vtk.js/Sources/Rendering/OpenGL/Texture/Constants';
 import isExactInHalfFloat from 'vtk.js/Sources/Rendering/OpenGL/Texture/isExactInHalfFloat';
+import overflowsHalfFloat from 'vtk.js/Sources/Rendering/OpenGL/Texture/overflowsHalfFloat';
 import supportsNorm16Linear from 'vtk.js/Sources/Rendering/OpenGL/Texture/supportsNorm16Linear';
 
 const { VtkDataTypes } = vtkDataArray;
@@ -31,7 +33,7 @@ export function getImageDataHash(image, scalars) {
 // other code has none until updateScalarTexture first returns it.
 const scalarTypes = new WeakMap();
 
-function createScalarTexture(openGLRenderWindow, uploadOptions) {
+function createScalarTexture(openGLRenderWindow, filter, uploadOptions) {
   const texture = vtkOpenGLTexture.newInstance();
   texture.setOpenGLRenderWindow(openGLRenderWindow);
   // Use norm16 for scalar texture if the extension is available
@@ -41,12 +43,12 @@ function createScalarTexture(openGLRenderWindow, uploadOptions) {
       ? openGLRenderWindow.getContext().getExtension('EXT_texture_norm16')
       : null
   );
-  // Any mapper sharing the texture may sample it linearly, so it is stored in
-  // a format this device can filter
-  texture.setMinificationFilter(Filter.LINEAR);
-  texture.setMagnificationFilter(Filter.LINEAR);
+  // With linear filters, the upload takes a format that this device can filter
+  texture.setMinificationFilter(filter);
+  texture.setMagnificationFilter(filter);
   texture.resetFormatAndType();
   texture.create3DFilterableFromDataArray(uploadOptions);
+  scalarTypes.set(texture, uploadOptions.dataArray.getDataType());
   return texture;
 }
 
@@ -67,62 +69,154 @@ function canFilterExactStorage(openGLRenderWindow, scalars) {
   return !!gl.getExtension('OES_texture_float_linear');
 }
 
+// Hash of a texture that did not hold the scalars when they were last
+// requested. Updated extents only cover later changes, so it needs a full
+// upload.
+const OUTDATED = 'outdated';
+
+// Core objects of the second, exact textures. The scalars themselves are the
+// core object of the texture that every mapper can sample.
+const exactCoreObjects = new WeakMap();
+
+function getExactCoreObject(scalars) {
+  if (!exactCoreObjects.has(scalars)) {
+    exactCoreObjects.set(scalars, {});
+  }
+  return exactCoreObjects.get(scalars);
+}
+
+// Whether every mapper draws the texture of the scalars, so that none needs a
+// second one, because it is not half float
+const suitsEveryMapper = (resource, hash) =>
+  !!resource?.oglObject?.getHandle() &&
+  resource.hash === hash &&
+  !resource.oglObject.useHalfFloat();
+
+export function canReuseScalarTexture(openGLRenderWindow, imageData, texture) {
+  const scalars = imageData.getPointData().getScalars();
+  const [shared, second] = [scalars, exactCoreObjects.get(scalars)].map(
+    openGLRenderWindow.getGraphicsResourceForObject
+  );
+  const isSuperseded =
+    second?.oglObject === texture &&
+    suitsEveryMapper(shared, getImageDataHash(imageData, scalars));
+  return !!texture?.getHandle() && !isSuperseded;
+}
+
 export function updateScalarTexture({
   openGLRenderWindow,
   imageData,
   property,
   preferSizeOverAccuracy,
+  samplesNearest = property?.getInterpolationType() ===
+    InterpolationType.NEAREST,
 }) {
   const scalars = imageData.getPointData().getScalars();
-  const cached = openGLRenderWindow.getGraphicsResourceForObject(scalars);
   const hash = getImageDataHash(imageData, scalars);
-  const updatedExtents = property?.getUpdatedExtents() ?? [];
-  if (updatedExtents.length) {
-    property.setUpdatedExtents([]);
-  }
   const [width, height, depth] = imageData.getDimensions();
   const upload = { width, height, depth, dataArray: scalars };
 
-  const hasTexture = !!cached?.oglObject?.getHandle();
-  // Storage for another data type may not take these values
+  const getResource = (coreObject) => {
+    const resource =
+      openGLRenderWindow.getGraphicsResourceForObject(coreObject);
+    return resource?.oglObject?.getHandle() ? resource : null;
+  };
+  const getResources = () =>
+    [scalars, exactCoreObjects.get(scalars)].map(getResource).filter(Boolean);
+  // Storage for another data type may not take these values, and its precision
+  // says nothing about them
   const dataType = scalars.getDataType();
-  const fitsDataType =
-    (scalarTypes.get(cached?.oglObject) ?? dataType) === dataType;
-  const isHalfFloat = hasTexture && cached.oglObject.useHalfFloat();
+  const fitsDataType = ({ oglObject }) =>
+    (scalarTypes.get(oglObject) ?? dataType) === dataType;
+
+  // One exact texture serves every mapper if the device can filter it. Values
+  // beyond the half float range are stored as float32 on any device.
+  const canShareExact = () =>
+    canFilterExactStorage(openGLRenderWindow, scalars) ||
+    overflowsHalfFloat(scalars);
   // Mappers sharing the scalars get the most accurate storage any of them
   // needs: a half float texture is replaced by exact storage when a caller
   // needs it, and exact storage stays exact for callers that accept less.
-  // Half float stays when the device cannot filter exact storage.
-  const isTooCoarse =
-    isHalfFloat &&
+  const isTooCoarse = (resource) =>
+    resource.coreObject === scalars &&
+    resource.oglObject.useHalfFloat() &&
     !preferSizeOverAccuracy &&
     !isExactInHalfFloat(scalars) &&
-    canFilterExactStorage(openGLRenderWindow, scalars);
-  const isReusable = hasTexture && !isTooCoarse;
-  const patch = isReusable && fitsDataType && updatedExtents.length > 0;
-  const texture =
-    patch || (isReusable && cached.hash === hash)
-      ? cached.oglObject
-      : createScalarTexture(openGLRenderWindow, {
+    canShareExact();
+
+  const updatedExtents = property?.getUpdatedExtents() ?? [];
+  if (updatedExtents.length) {
+    property.setUpdatedExtents([]);
+    getResources()
+      .filter(
+        (resource) =>
+          resource.hash !== OUTDATED &&
+          fitsDataType(resource) &&
+          !isTooCoarse(resource)
+      )
+      .forEach(({ coreObject, oglObject }) => {
+        oglObject.create3DFilterableFromDataArray({
           ...upload,
-          preferSizeOverAccuracy:
-            preferSizeOverAccuracy && (!hasTexture || isHalfFloat),
+          preferSizeOverAccuracy,
+          updatedExtents,
         });
-  if (patch) {
-    texture.create3DFilterableFromDataArray({
-      ...upload,
-      preferSizeOverAccuracy,
-      updatedExtents,
-    });
+        // A patched texture also matches the current scalars for every user
+        openGLRenderWindow.setGraphicsResourceForObject(
+          coreObject,
+          oglObject,
+          hash
+        );
+      });
   }
-  scalarTypes.set(texture, dataType);
-  // A patched texture also matches the current scalars for every user.
-  openGLRenderWindow.setGraphicsResourceForObject(scalars, texture, hash);
-  return texture;
+  getResources()
+    .filter((resource) => resource.hash !== hash)
+    .forEach(({ coreObject, oglObject }) =>
+      openGLRenderWindow.setGraphicsResourceForObject(
+        coreObject,
+        oglObject,
+        OUTDATED
+      )
+    );
+
+  const shared = getResource(scalars);
+  if (suitsEveryMapper(shared, hash)) {
+    scalarTypes.set(shared.oglObject, dataType);
+    return shared;
+  }
+
+  // Where one texture cannot be both exact and filtered, mappers that need
+  // exact values and do not filter them share a second one. Once it exists, it
+  // also serves mappers that accept less, instead of half float beside it.
+  const usesSecond =
+    samplesNearest &&
+    !isExactInHalfFloat(scalars) &&
+    !canShareExact() &&
+    (!preferSizeOverAccuracy || !!getResource(exactCoreObjects.get(scalars)));
+  const coreObject = usesSecond ? getExactCoreObject(scalars) : scalars;
+  const resource = getResource(coreObject);
+  const previous = resource && fitsDataType(resource) ? resource : null;
+  if (previous?.hash !== hash || isTooCoarse(previous)) {
+    const texture = createScalarTexture(
+      openGLRenderWindow,
+      usesSecond ? Filter.NEAREST : Filter.LINEAR,
+      {
+        ...upload,
+        preferSizeOverAccuracy:
+          preferSizeOverAccuracy &&
+          !usesSecond &&
+          (!previous || previous.oglObject.useHalfFloat()),
+      }
+    );
+    openGLRenderWindow.setGraphicsResourceForObject(coreObject, texture, hash);
+  } else {
+    scalarTypes.set(previous.oglObject, dataType);
+  }
+  return openGLRenderWindow.getGraphicsResourceForObject(coreObject);
 }
 
 export default {
   getTransferFunctionsHash,
   getImageDataHash,
+  canReuseScalarTexture,
   updateScalarTexture,
 };
