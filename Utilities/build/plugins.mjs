@@ -28,8 +28,6 @@ export function glslPlugin() {
  * Load .svg files as raw strings.
  */
 export function svgRawPlugin() {
-  const VIRTUAL_PREFIX = '\0vtk-svg-raw:';
-
   return {
     name: 'vtk-svg-raw',
     enforce: 'pre',
@@ -46,21 +44,7 @@ export function svgRawPlugin() {
         return null;
       }
 
-      return `${VIRTUAL_PREFIX}${resolved.id}`;
-    },
-    load(id) {
-      if (!id.startsWith(VIRTUAL_PREFIX)) {
-        return null;
-      }
-
-      const fileId = stripQueryAndHash(id.slice(VIRTUAL_PREFIX.length));
-      if (fileId.endsWith('.svg')) {
-        const content = fs.readFileSync(fileId, 'utf-8');
-        return {
-          code: `export default ${JSON.stringify(content)};`,
-          moduleType: 'js',
-        };
-      }
+      return `${resolved.id}?raw`;
     },
   };
 }
