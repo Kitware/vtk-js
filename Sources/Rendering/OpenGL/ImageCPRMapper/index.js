@@ -9,6 +9,7 @@ import vtkCellArray from 'vtk.js/Sources/Common/Core/CellArray';
 import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
 import vtkHelper from 'vtk.js/Sources/Rendering/OpenGL/Helper';
 import vtkOpenGLTexture from 'vtk.js/Sources/Rendering/OpenGL/Texture';
+import { isInExactHalfFloatRange } from 'vtk.js/Sources/Rendering/OpenGL/Texture/isExactInHalfFloat';
 import supportsNorm16Linear from 'vtk.js/Sources/Rendering/OpenGL/Texture/supportsNorm16Linear';
 import vtkReplacementShaderMapper from 'vtk.js/Sources/Rendering/OpenGL/ReplacementShaderMapper';
 import vtkShaderProgram from 'vtk.js/Sources/Rendering/OpenGL/ShaderProgram';
@@ -247,6 +248,12 @@ function vtkOpenGLImageCPRMapper(publicAPI, model) {
           : null
       );
       model.volumeTexture.resetFormatAndType();
+      // With linear filters, the upload stores floats as half float where the
+      // device cannot filter float32. Half float is close enough in this range.
+      if (isInExactHalfFloatRange(scalars)) {
+        model.volumeTexture.setMinificationFilter(Filter.LINEAR);
+        model.volumeTexture.setMagnificationFilter(Filter.LINEAR);
+      }
       model.volumeTexture.create3DFilterableFromDataArray({
         width: dims[0],
         height: dims[1],

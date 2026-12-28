@@ -4,12 +4,14 @@ import testUtils from 'vtk.js/Sources/Testing/testUtils';
 import vtkColorTransferFunction from 'vtk.js/Sources/Rendering/Core/ColorTransferFunction';
 import vtkDataArray from 'vtk.js/Sources/Common/Core/DataArray';
 import vtkGenericRenderWindow from 'vtk.js/Sources/Rendering/Misc/GenericRenderWindow';
+import vtkImageCPRMapper from 'vtk.js/Sources/Rendering/Core/ImageCPRMapper';
 import vtkImageData from 'vtk.js/Sources/Common/DataModel/ImageData';
 import vtkImageMapper from 'vtk.js/Sources/Rendering/Core/ImageMapper';
 import vtkImageResliceMapper from 'vtk.js/Sources/Rendering/Core/ImageResliceMapper';
 import vtkImageSlice from 'vtk.js/Sources/Rendering/Core/ImageSlice';
 import vtkPiecewiseFunction from 'vtk.js/Sources/Common/DataModel/PiecewiseFunction';
 import vtkPlane from 'vtk.js/Sources/Common/DataModel/Plane';
+import vtkPolyData from 'vtk.js/Sources/Common/DataModel/PolyData';
 import vtkVolume from 'vtk.js/Sources/Rendering/Core/Volume';
 import vtkVolumeMapper from 'vtk.js/Sources/Rendering/Core/VolumeMapper';
 
@@ -332,6 +334,24 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
         level: (LOW + HIGH) / 2,
       })
     );
+    expectSmooth(renderRow());
+  }
+);
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'filters a Float32 curved slice within the exact half float range',
+  () => {
+    const { renderer, renderRow } = createScene();
+    const mapper = gc.registerResource(vtkImageCPRMapper.newInstance());
+    mapper.setInputData(createImageData(Float32Array, 0, 1000, 2));
+    const centerline = gc.registerResource(vtkPolyData.newInstance());
+    centerline.getPoints().setData(Float32Array.of(0.5, 0, 0.5, 0.5, 1, 0.5));
+    centerline.getLines().setData(Uint16Array.of(2, 0, 1));
+    mapper.setCenterlineData(centerline);
+    mapper.setUseUniformOrientation(true);
+    // Wider than the image, so both columns show
+    mapper.setWidth(3);
+    renderer.addActor(createImageSlice(mapper, { window: 1000, level: 500 }));
     expectSmooth(renderRow());
   }
 );
