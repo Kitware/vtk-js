@@ -143,7 +143,10 @@ function postProcess(
   const hasColor = buffer.colors.length > 0;
   const hasVertTCoords = buffer.uvs.length > 0;
   const hasNorms = buffer.normals.length > 0;
-  const hasFaceTCoords = buffer.faceVertexUvs.length > 0;
+  // faceVertexUvs has one entry per face, undefined without a texcoord property
+  const hasFaceTCoords = buffer.faceVertexUvs.some(
+    (texcoords) => texcoords?.length > 0
+  );
 
   // For duplicate point handling
   const pointIds = new Map(); // Maps texture coords to arrays of point IDs
