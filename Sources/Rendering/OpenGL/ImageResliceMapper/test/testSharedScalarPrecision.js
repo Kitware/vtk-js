@@ -195,3 +195,26 @@ it.skipIf(__VTK_TEST_NO_WEBGL__)(
     ).toBe(1);
   }
 );
+
+it.skipIf(__VTK_TEST_NO_WEBGL__)(
+  'draws volume inputs that share scalars and differ in size preference',
+  () => {
+    const { renderer, renderCenter } = createScene(['EXT_texture_norm16']);
+    const imageData = createImageData(roundedValue);
+    const volume = createVolume(imageData);
+    volume.getMapper().addInputData(imageData);
+    const exactProperty = volume.getProperty(1);
+    exactProperty.setPreferSizeOverAccuracy(false);
+    const opacity = gc.registerResource(vtkPiecewiseFunction.newInstance());
+    opacity.addPoint(exactValue, 0);
+    opacity.addPoint(roundedValue, 1);
+    exactProperty.setScalarOpacity(0, opacity);
+    exactProperty.setScalarOpacityUnitDistance(0, 0.01);
+    renderer.addVolume(volume);
+    renderer.resetCamera();
+    // Opaque only if the second input samples 4097 rather than 4096
+    const firstFrame = renderCenter();
+    expect(firstFrame).not.toEqual(BLACK);
+    expect(renderCenter()).toEqual(firstFrame);
+  }
+);
