@@ -268,6 +268,10 @@ function createSyncFunction(renderWindow, synchronizerContext) {
       return new Promise((resolve, reject) => {
         const subscription = synchronizerContext.onProgressDone(() => {
           subscription.unsubscribe();
+          if (renderWindow.isDeleted()) {
+            resolve(false);
+            return;
+          }
           renderWindow.render();
           resolve(true);
         });
