@@ -48,7 +48,7 @@ function vtkElevationReader(publicAPI, model) {
     model.elevation = [];
 
     // Parse data
-    const lines = model.csv.split('\n');
+    const lines = model.csv.split('\n').filter((line) => line.trim() !== '');
     lines.forEach((line, lineIdx) => {
       model.elevation.push(line.split(',').map((str) => Number(str)));
     });
@@ -59,7 +59,7 @@ function vtkElevationReader(publicAPI, model) {
     const polydata = vtkPolyData.newInstance();
     polydata.getPoints().setData(new Float32Array(0, 0, 0, 1, 1, 1), 3);
 
-    if (model.elevation) {
+    if (model.elevation?.length) {
       const jSize = model.elevation.length;
       const iSize = model.elevation[0].length;
 
