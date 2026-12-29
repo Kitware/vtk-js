@@ -32,8 +32,14 @@ function getOrientationConverter(numComps, tangentDirection) {
       };
     case 4:
       return quat.normalize;
-    case 3:
-      return (a, b) => quat.rotationTo(a, tangentDirection, b);
+    case 3: {
+      // quat.rotationTo expects unit vectors
+      const unitDirection = vec3.create();
+      return (outQuat, direction) => {
+        vec3.normalize(unitDirection, direction);
+        quat.rotationTo(outQuat, tangentDirection, unitDirection);
+      };
+    }
     default:
       return null;
   }

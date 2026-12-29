@@ -76,6 +76,7 @@ it.each(orientations)('converts a %s uniform orientation', (_name, value) => {
 it.each([
   ...orientations,
   ['scaled quat', Array.from(quat.scale(quat.create(), rotation, 2))],
+  ['scaled vec3', [0, 2, 0]],
 ])('gives the uniform direction of a %s', (_name, value) => {
   const mapper = vtkImageCPRMapper.newInstance();
   mapper.setUniformOrientation(value);
@@ -85,6 +86,15 @@ it.each([
   );
   const direction = mapper.getUniformDirection();
   [0, 1, 0].forEach((v, i) => expect(direction[i]).toBeCloseTo(v, 5));
+});
+
+it('normalizes a vec3 uniform orientation', () => {
+  const mapper = vtkImageCPRMapper.newInstance();
+  mapper.setUniformOrientation([1, 1, 0]);
+  const direction = mapper.getUniformDirection();
+  [Math.SQRT1_2, Math.SQRT1_2, 0].forEach((v, i) =>
+    expect(direction[i]).toBeCloseTo(v, 5)
+  );
 });
 
 it.skipIf(__VTK_TEST_NO_WEBGL__)(
