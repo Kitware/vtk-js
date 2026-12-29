@@ -1222,7 +1222,8 @@ function vtkOpenGLImageCPRMapper(publicAPI, model) {
         .setUniform3fArray('bitangentDirection', bitangentDirection);
     }
     if (program.isUniformUsed('centerlineOrientation')) {
-      const uniformOrientation = model.renderable.getUniformOrientation();
+      const uniformOrientation =
+        model.renderable.getUniformOrientationQuaternion();
       cellBO
         .getProgram()
         .setUniform4fv('centerlineOrientation', uniformOrientation);
