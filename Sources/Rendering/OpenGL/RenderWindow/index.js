@@ -445,14 +445,13 @@ function vtkOpenGLRenderWindow(publicAPI, model) {
       case VtkDataTypes.SIGNED_CHAR:
       case VtkDataTypes.UNSIGNED_CHAR:
         return 1;
-      case oglNorm16Ext:
-      case useHalfFloat:
-      case VtkDataTypes.UNSIGNED_SHORT:
-      case VtkDataTypes.SHORT:
       case VtkDataTypes.VOID: // Used for unsigned int depth
         return 2;
-      default: // For all other cases, assume float
-        return 4;
+      case VtkDataTypes.UNSIGNED_SHORT:
+      case VtkDataTypes.SHORT:
+        return oglNorm16Ext || useHalfFloat ? 2 : 4;
+      default: // For all other cases, assume float (R16F when half float, R32F otherwise)
+        return useHalfFloat ? 2 : 4;
     }
   };
 
