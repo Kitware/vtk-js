@@ -9,10 +9,13 @@ function vtkPriorityQueue(publicAPI, model) {
   model.classHierarchy.push('vtkPriorityQueue');
 
   publicAPI.push = (priority, element) => {
-    // naive algo
     const i = model.elements.findIndex((e) => e.priority > priority);
 
-    model.elements.splice(i, 0, { priority, element });
+    if (i === -1) {
+      model.elements.push({ priority, element });
+    } else {
+      model.elements.splice(i, 0, { priority, element });
+    }
   };
 
   publicAPI.pop = () => {
