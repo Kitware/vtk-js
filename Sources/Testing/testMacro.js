@@ -750,3 +750,19 @@ it('Macro initializeOutputData releases data shared with the inputs', () => {
   expect(ownLines.getNumberOfCells()).toBe(0);
   expect(macro.initializeOutputData(undefined, [input])).toBe(undefined);
 });
+
+it('Macro formatBytesToProperUnit tests', () => {
+  expect(macro.formatBytesToProperUnit(999)).toBe('999.00 B');
+  expect(macro.formatBytesToProperUnit(1000)).toBe('1.00 KB');
+  expect(macro.formatBytesToProperUnit(1500)).toBe('1.50 KB');
+  expect(macro.formatBytesToProperUnit(999994)).toBe('999.99 KB');
+  expect(macro.formatBytesToProperUnit(999999)).toBe('1.00 MB');
+  expect(macro.formatBytesToProperUnit(999999999)).toBe('1.00 GB');
+  expect(macro.formatBytesToProperUnit(1023, 2, 1024)).toBe('1023.00 B');
+  expect(macro.formatBytesToProperUnit(1024, 2, 1024)).toBe('1.00 KB');
+  expect(macro.formatBytesToProperUnit(1024 * 1024 - 1, 2, 1024)).toBe(
+    '1.00 MB'
+  );
+  expect(macro.formatBytesToProperUnit(999.6, 0)).toBe('1 KB');
+  expect(macro.formatBytesToProperUnit(2.5e15)).toBe('2500.00 TB');
+});
