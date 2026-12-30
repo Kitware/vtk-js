@@ -144,7 +144,9 @@ export function formatBytesToProperUnit(size, precision = 2, chunkSize = 1000) {
   const units = ['TB', 'GB', 'MB', 'KB'];
   let value = Number(size);
   let currentUnit = 'B';
-  while (value > chunkSize) {
+  // Pick the unit from the value as it will be printed, so 999999 bytes reads
+  // "1.00 MB" and not "1000.00 KB". TB is the largest unit.
+  while (units.length && Number(value.toFixed(precision)) >= chunkSize) {
     value /= chunkSize;
     currentUnit = units.pop();
   }
